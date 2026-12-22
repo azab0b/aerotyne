@@ -148,6 +148,7 @@ pub fn shots() -> Vec<Shot> {
             d.batteries.headset = battery(72, false);
             d.listening_mode = Some(ListeningMode::NoiseCancelling);
             d.audio = pro().audio;
+            (d.config.game_mode, d.delay_ms) = (true, Some(149));
         })) },
         Shot { select: Some(MAX), width: 720.0, height: 760.0, ..shot("small-max", max_as(&|_| {})) },
         // Headphones off the head: sound released, volume gone. And a muted sink.
