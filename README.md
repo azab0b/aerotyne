@@ -10,10 +10,6 @@
 
 </div>
 
-> [!NOTE]
-> Aerotyne is new. So far it has been tested against simulated AirPods only, not yet on real ones.
-> It is built around AirPods Pro 3 and AirPods Max (1st generation) on KDE Plasma 6 with Wayland. Other models and desktops should work, but have had less attention.
-
 ## Features
 
 - **One card per pair**, each with its own Connect and Disconnect button.
