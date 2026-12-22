@@ -1,0 +1,709 @@
+import "../../../assets/fonts/BricolageGrotesque-Bold.ttf";
+import "../../../assets/fonts/BricolageGrotesque-ExtraBold.ttf";
+import "../../../assets/fonts/InstrumentSans-Medium.ttf";
+import "../../../assets/fonts/InstrumentSans-SemiBold.ttf";
+import "../../../assets/fonts/InstrumentSans-Bold.ttf";
+import { Store, Theme, Accent, Reveal, Tab, Tone, Screen, Power, DeviceCard, Row, RowKind, Page, Heart, Guard, Level } from "store.slint";
+import { Button, NavButton, Pressable, Switch, Heading, Segmented, Slider, Panel, RowsPanel, RowView } from "widgets.slint";
+
+export { Store, Tab, Tone, Screen, Power, DeviceCard, Row, RowKind, Page, Heart, Guard, Level }
+
+component Art inherits Rectangle {
+    in property <image> source;
+    Image {
+        width: self.source.width * 1px / Store.scale;
+        height: self.source.height * 1px / Store.scale;
+        source: root.source;
+    }
+}
+
+component SideCard inherits Rectangle {
+    in property <DeviceCard> card;
+    in property <bool> narrow;
+    property <Accent> accent: Theme.look(root.card.headset);
+
+    border-radius: 20px;
+    background: root.card.selected ? Theme.raised : pick.hover ? Theme.raised.with-alpha(0.5) : transparent;
+    animate background { duration: Theme.quick; }
+
+    VerticalLayout {
+        padding: root.narrow ? 8px : 14px;
+        spacing: root.narrow ? 8px : 12px;
+        pick := Pressable {
+            border-radius: 10px;
+            accessible-role: button;
+            accessible-label: root.card.name;
+            accessible-description: root.card.status;
+            clicked => { Store.select(root.card.addr); }
+            VerticalLayout {
+                if !root.narrow: HorizontalLayout {
+                    spacing: 12px;
+                    Art { source: root.card.art; width: 48px; height: 48px; }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 3px;
+                        Text { text: root.card.name; color: Theme.ink; font-size: 14px; font-weight: 700; overflow: elide; }
+                        Text { text: root.card.status; color: Theme.dim; font-size: 12px; overflow: elide; }
+                    }
+                }
+                if root.narrow: VerticalLayout {
+                    spacing: 5px;
+                    Art { source: root.card.art; height: 48px; }
+                    Text {
+                        text: root.card.name;
+                        color: Theme.ink;
+                        font-size: 12px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.card.brief;
+                        color: Theme.dim;
+                        font-size: 11px;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+        Button {
+            text: root.card.button;
+            label: root.card.button + ", " + root.card.name;
+            font-size: root.narrow ? 12px : 13px;
+            two-lines: root.narrow;
+            fill: root.accent.fill;
+            fill-ink: root.accent.ink;
+            primary: root.card.primary;
+            enabled: root.card.enabled;
+            busy: root.card.busy;
+            clicked => { Store.act(root.card.addr); }
+        }
+    }
+}
+
+component Sidebar inherits Rectangle {
+    in property <bool> narrow;
+    background: Theme.side;
+    accessible-role: navigation;
+    accessible-label: "Devices";
+
+    VerticalLayout {
+        padding-top: 24px;
+        padding-bottom: 24px;
+        padding-left: root.narrow ? 6px : 16px;
+        padding-right: self.padding-left;
+        spacing: 10px;
+        HorizontalLayout {
+            padding-left: root.narrow ? 0px : 8px;
+            padding-bottom: 10px;
+            Text {
+                text: Store.app-name;
+                color: Theme.ink;
+                font-family: Theme.display;
+                font-size: root.narrow ? 18px : 22px;
+                font-weight: 800;
+                letter-spacing: -0.4px;
+                horizontal-alignment: root.narrow ? center : left;
+            }
+        }
+        Flickable {
+            vertical-stretch: 1;
+            mouse-drag-pan-enabled: false;
+            content-height: max(self.height, cards.preferred-height);
+            cards := VerticalLayout {
+                alignment: start;
+                spacing: 10px;
+                for card in Store.cards: SideCard { card: card; narrow: root.narrow; }
+            }
+        }
+        VerticalLayout {
+            spacing: 10px;
+            NavButton {
+                text: "Device";
+                narrow: root.narrow;
+                current: Store.tab == Tab.device;
+                clicked => { Store.tab = Tab.device; }
+            }
+            NavButton {
+                text: "Settings";
+                narrow: root.narrow;
+                current: Store.tab == Tab.settings;
+                clicked => { Store.tab = Tab.settings; }
+            }
+        }
+    }
+}
+
+// A battery on the accent block. Low is a label turned inside out, because the bar has one colour.
+component LevelView inherits VerticalLayout {
+    in property <Level> level;
+    spacing: 7px;
+    alignment: start;
+    horizontal-stretch: 1;
+    accessible-role: progress-indicator;
+    accessible-label: root.level.label;
+    accessible-value: root.level.percent;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    Text {
+        text: root.level.percent + "%";
+        color: Theme.fill-ink;
+        font-family: Theme.display;
+        font-size: 24px;
+        font-weight: 800;
+    }
+    bar := Rectangle {
+        height: 8px;
+        border-radius: 4px;
+        background: Theme.deep;
+        Rectangle {
+            x: 0;
+            width: max(8px, bar.width * root.level.percent / 100);
+            border-radius: 4px;
+            background: Theme.fill-ink;
+            animate width { duration: 200ms; easing: ease-out; }
+        }
+    }
+    label := Rectangle {
+        property <bool> low: root.level.tone == Tone.low;
+        height: 20px;
+        Rectangle {
+            x: 0;
+            width: label.low ? min(label.width, text.preferred-width + 16px) : label.width;
+            border-radius: 10px;
+            background: label.low ? Theme.fill-ink : transparent;
+            text := Text {
+                x: label.low ? 8px : 0px;
+                width: parent.width - 2 * self.x;
+                height: 100%;
+                text: root.level.label;
+                color: label.low ? Theme.fill : Theme.fill-ink;
+                font-size: 12px;
+                font-weight: label.low ? 700 : 600;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+component Hero inherits Rectangle {
+    // The case is the first thing to go when space is short.
+    property <bool> roomy: root.width >= 640px;
+    background: Theme.fill;
+    border-radius: 26px;
+    HorizontalLayout {
+        padding: root.roomy ? 24px : 20px;
+        padding-left: root.roomy ? 28px : 20px;
+        padding-right: self.padding-left;
+        spacing: root.roomy ? 28px : 20px;
+        HorizontalLayout {
+            spacing: 14px;
+            Art {
+                width: 176px;
+                min-height: 176px;
+                source: Store.hero;
+                accessible-role: image;
+                accessible-label: Store.page.name;
+            }
+            if root.roomy && !Store.page.headset: Art { width: 104px; source: Store.hero-case; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 14px;
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: Store.page.name;
+                    color: Theme.fill-ink;
+                    font-family: Theme.display;
+                    font-size: root.roomy ? 36px : 28px;
+                    font-weight: 800;
+                    letter-spacing: -0.7px;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    // Two lines.
+                    height: min(self.preferred-height, self.font-size * 2.45);
+                }
+                Text {
+                    text: Store.page.sub;
+                    color: Theme.fill-ink;
+                    font-size: 14px;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                }
+            }
+            // Empty, it would be 0 wide at most and hold the name to that.
+            if Store.levels.length > 0: HorizontalLayout {
+                spacing: 18px;
+                for level in Store.levels: LevelView { level: level; min-width: 0px; preferred-width: 0px; }
+            }
+        }
+    }
+}
+
+component ModePanel inherits Panel {
+    gap: 14px;
+    Heading { text: Store.mode.title; }
+    Segmented {
+        label: Store.mode.title;
+        options: Store.mode.options;
+        current: Store.mode.value;
+        enabled: Store.mode.enabled;
+        cell-height: 48px;
+        chosen(i) => { Store.pick(Store.mode.id, i); }
+    }
+    if Store.page.has-strength: HorizontalLayout {
+        spacing: 14px;
+        Text { text: "Let more noise in"; color: Theme.dim; font-size: 13px; vertical-alignment: center; }
+        Slider {
+            horizontal-stretch: 1;
+            label: Store.strength.title;
+            value: Store.strength.value;
+            moved(v, done) => { Store.slide(Store.strength.id, v, done); }
+        }
+        Text { text: "Block more"; color: Theme.dim; font-size: 13px; vertical-alignment: center; }
+    }
+}
+
+// A solid tile with its title and switch on top.
+component Tile inherits Rectangle {
+    in property <string> title;
+    in property <color> ink;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback toggled();
+    border-radius: 22px;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    VerticalLayout {
+        padding: 20px;
+        padding-left: 22px;
+        padding-right: 22px;
+        spacing: 4px;
+        HorizontalLayout {
+            Heading { text: root.title; color: root.ink; vertical-alignment: center; horizontal-stretch: 1; }
+            Switch {
+                label: root.title;
+                ink: root.ink;
+                ground: root.background;
+                on: root.on;
+                enabled: root.enabled;
+                clicked => { root.toggled(); }
+            }
+        }
+        @children
+    }
+}
+
+component HeartTile inherits Tile {
+    title: "Heart rate";
+    background: Theme.pink;
+    ink: Theme.pink-ink;
+    on: Store.heart.on;
+    enabled: Store.heart.enabled || Store.heart.on;
+    toggled => { Store.toggle(Store.heart.id, !Store.heart.on); }
+
+    if Store.heart.on: HorizontalLayout {
+        alignment: start;
+        spacing: 7px;
+        accessible-role: text;
+        accessible-label: Store.heart.live ? Store.heart.value + " beats per minute" : "No reading";
+        Text {
+            text: Store.heart.value;
+            color: Theme.pink-ink;
+            font-family: Theme.display;
+            font-size: 56px;
+            font-weight: 800;
+            letter-spacing: -1.6px;
+        }
+        VerticalLayout {
+            alignment: end;
+            padding-bottom: 11px;
+            Text { text: "bpm"; color: Theme.pink-ink; font-size: 14px; font-weight: 700; }
+        }
+    }
+    if Store.heart.on: chart := Rectangle {
+        height: 104px;
+        // Older readings must not look like the present.
+        opacity: Store.heart.live ? 1 : 0.35;
+        accessible-role: image;
+        accessible-label: "Heart rate over the last ten minutes";
+        property <string> line: Store.heart-line(Store.heart-revision, self.width, self.height);
+        Path {
+            width: 100%;
+            height: 100%;
+            fit: preserve;
+            commands: Store.heart-area(Store.heart-revision, chart.width, chart.height);
+            fill: Theme.pink-fill;
+        }
+        Path {
+            width: 100%;
+            height: 100%;
+            fit: preserve;
+            commands: chart.line;
+            stroke: Theme.pink-ink;
+            stroke-width: 2.5px;
+            stroke-line-join: round;
+            stroke-line-cap: round;
+        }
+        if chart.line != "" && Store.heart.live: Rectangle {
+            x: chart.width - 4px - 4px;
+            y: Store.heart-end(Store.heart-revision, chart.width, chart.height) - 4px;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: Theme.pink-ink;
+        }
+    }
+    Text {
+        text: Store.heart.caption;
+        color: Theme.pink-ink;
+        font-size: 13px;
+        font-weight: 600;
+        wrap: word-wrap;
+    }
+}
+
+component GuardTile inherits Tile {
+    title: "Charge guard";
+    background: Theme.yellow;
+    ink: Theme.yellow-ink;
+    on: Store.guard.on;
+    toggled => { Store.toggle(Store.guard.id, !Store.guard.on); }
+
+    if Store.guard.holding: Text {
+        text: Store.guard.title;
+        color: Theme.yellow-ink;
+        font-family: Theme.display;
+        font-size: 28px;
+        font-weight: 800;
+        letter-spacing: -0.5px;
+        wrap: word-wrap;
+    }
+    Text {
+        text: Store.guard.sub;
+        color: Theme.yellow-ink;
+        font-size: 13px;
+        font-weight: 500;
+        wrap: word-wrap;
+    }
+    if Store.guard.on: VerticalLayout {
+        padding-top: 10px;
+        spacing: 8px;
+        Text { text: Store.guard-level.title; color: Theme.yellow-ink; font-size: 14px; font-weight: 600; }
+        Segmented {
+            label: Store.guard-level.title;
+            options: Store.guard-level.options;
+            current: Store.guard-level.value;
+            fill: Theme.yellow-ink;
+            ink: Theme.yellow;
+            cell-fill: Theme.yellow-option;
+            cell-hover: Theme.yellow-option.darker(8%);
+            cell-ink: Theme.yellow-ink;
+            ring: Theme.yellow-ink;
+            chosen(i) => { Store.pick(Store.guard-level.id, i); }
+        }
+    }
+}
+
+component ErrorPanel inherits Rectangle {
+    background: Theme.error;
+    border-radius: 14px;
+    accessible-role: text;
+    accessible-label: Store.page.error;
+    accessible-live-region: polite;
+    HorizontalLayout {
+        padding: 13px;
+        padding-left: 16px;
+        padding-right: 16px;
+        Text { text: Store.page.error; color: Theme.error-ink; font-size: 13px; font-weight: 600; wrap: word-wrap; }
+    }
+}
+
+component DevicePage inherits VerticalLayout {
+    spacing: 14px;
+    property <bool> wide: root.width >= 640px;
+    // Balances the columns.
+    property <bool> about-right: Store.guard.shown && !Store.page.has-controls;
+    Hero { }
+    if Store.page.error != "": ErrorPanel { }
+    if Store.page.has-modes: ModePanel { }
+    if root.wide: HorizontalLayout {
+        spacing: 14px;
+        VerticalLayout {
+            alignment: start;
+            spacing: 14px;
+            width: (root.width - 14px) / 2;
+            if Store.heart.shown: HeartTile { }
+            if Store.guard.shown: GuardTile { }
+            RowsPanel { title: "Sound"; rows: Store.sound; }
+            if !root.about-right: RowsPanel { title: "About"; rows: Store.about; }
+        }
+        VerticalLayout {
+            alignment: start;
+            spacing: 14px;
+            RowsPanel { title: "Connection"; rows: Store.connection; }
+            if root.about-right: RowsPanel { title: "About"; rows: Store.about; }
+            if Store.page.has-controls: RowsPanel { title: "Controls"; rows: Store.controls; }
+        }
+    }
+    if !root.wide: VerticalLayout {
+        spacing: 14px;
+        if Store.heart.shown: HeartTile { }
+        if Store.guard.shown: GuardTile { }
+        RowsPanel { title: "Sound"; rows: Store.sound; }
+        RowsPanel { title: "Connection"; rows: Store.connection; }
+        if Store.page.has-controls: RowsPanel { title: "Controls"; rows: Store.controls; }
+        RowsPanel { title: "About"; rows: Store.about; }
+    }
+}
+
+component SettingsPage inherits VerticalLayout {
+    spacing: 14px;
+    Text {
+        text: "Settings";
+        color: Theme.ink;
+        font-family: Theme.display;
+        font-size: 36px;
+        font-weight: 800;
+        letter-spacing: -0.7px;
+        height: 50px;
+        vertical-alignment: top;
+    }
+    RowsPanel { title: "App"; rows: Store.app; }
+    RowsPanel { title: "Notifications"; rows: Store.notifications; }
+    RowsPanel { title: "Audio"; rows: Store.audio; }
+}
+
+component BluetoothMark inherits Rectangle {
+    width: 84px;
+    height: 84px;
+    border-radius: 42px;
+    background: Theme.card;
+    Path {
+        width: 30px;
+        height: 42px;
+        viewbox-width: 30;
+        viewbox-height: 42;
+        commands: "M5 12 L25 30 L15 39 L15 3 L25 12 L5 30";
+        stroke: Theme.dim;
+        stroke-width: 2.5px;
+        stroke-line-join: round;
+        stroke-line-cap: round;
+    }
+}
+
+// How to get a model into pairing mode.
+component PairingStep inherits VerticalLayout {
+    in property <string> model;
+    in property <string> how;
+    spacing: 2px;
+    Text { text: root.model; color: Theme.ink; font-size: 14px; font-weight: 700; wrap: word-wrap; }
+    Text { text: root.how; color: Theme.dim; font-size: 13px; wrap: word-wrap; }
+}
+
+component Message inherits VerticalLayout {
+    property <Screen> screen: Store.screen;
+    alignment: center;
+    spacing: 8px;
+    HorizontalLayout {
+        alignment: center;
+        padding-bottom: 12px;
+        if root.screen == Screen.empty: Art { width: 210px; height: 160px; source: Store.hero; opacity: 0.55; }
+        if root.screen != Screen.empty: BluetoothMark { }
+    }
+    Text {
+        text: root.screen == Screen.empty ? "No AirPods yet"
+            : root.screen == Screen.powered-off ? "Bluetooth is off"
+            : root.screen == Screen.unavailable ? "Bluetooth is not available" : "Looking for your AirPods";
+        color: Theme.ink;
+        font-family: Theme.display;
+        font-size: 28px;
+        font-weight: 800;
+        letter-spacing: -0.5px;
+        horizontal-alignment: center;
+    }
+    if root.screen != Screen.starting: HorizontalLayout {
+        alignment: center;
+        Text {
+            width: min(400px, root.width);
+            text: root.screen == Screen.empty
+                ? "Pair them once in your system's Bluetooth settings. They show up here by themselves. The light blinks white when they are ready to pair."
+                : root.screen == Screen.powered-off ? "Turn it on to see and connect your AirPods."
+                : "No Bluetooth adapter was found, or the Bluetooth service is not running.";
+            color: Theme.dim;
+            font-size: 14px;
+            line-height-factor: 1.2;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+    }
+    if root.screen == Screen.empty: HorizontalLayout {
+        alignment: center;
+        padding-top: 14px;
+        Panel {
+            width: min(440px, root.width);
+            gap: 14px;
+            PairingStep {
+                model: "AirPods Pro 3 and AirPods 4";
+                how: "Leave them in the case with the lid open, then double-tap the front of the case.";
+            }
+            PairingStep {
+                model: "Other AirPods with a case";
+                how: "Leave them in the case with the lid open, then hold the button on the back.";
+            }
+            PairingStep {
+                model: "AirPods Max";
+                how: "Hold the noise control button on the headphones.";
+            }
+        }
+    }
+    if root.screen == Screen.powered-off: HorizontalLayout {
+        alignment: center;
+        padding-top: 14px;
+        Button {
+            text: Store.power == Power.waiting ? "Turning on" : "Turn on Bluetooth";
+            primary: Store.power != Power.waiting;
+            busy: Store.power == Power.waiting;
+            min-width: 180px;
+            clicked => { Store.power-on(); }
+        }
+    }
+    if root.screen == Screen.powered-off && Store.power == Power.failed: Text {
+        text: "Bluetooth did not turn on. Check that it is not switched off by a key or in the BIOS.";
+        color: Theme.error-ink;
+        font-size: 13px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        accessible-live-region: polite;
+    }
+}
+
+export component MainWindow inherits Window {
+    title: Store.app-name;
+    background: Theme.bg;
+    default-font-family: Theme.body;
+    default-font-weight: 500;
+    default-font-size: 14px;
+    preferred-width: 1000px;
+    preferred-height: 860px;
+    min-width: 720px;
+    min-height: 560px;
+
+    property <bool> narrow: root.width < 860px;
+    // For tests.
+    out property <length> scrolled: -scroll.content-y;
+
+    // Another device fades in its accent.
+    property <Accent> accent: Theme.look(Store.page.headset);
+    property <color> fill: root.accent.fill;
+    property <color> fill-ink: root.accent.ink;
+    property <color> deep: root.accent.deep;
+    property <color> soft: root.accent.soft;
+    animate fill, fill-ink, deep, soft { duration: Theme.quick; }
+    changed fill => { Theme.fill = root.fill; }
+    changed fill-ink => { Theme.fill-ink = root.fill-ink; }
+    changed deep => { Theme.deep = root.deep; }
+    changed soft => { Theme.soft = root.soft; }
+
+    // Keys work before anything was tabbed to.
+    forward-focus: keys;
+
+    function scroll-to(y: length) { scroll.content-y = clamp(y, root.height - scroll.content-height, 0px); }
+
+    keys := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        KeyBinding { keys: @keys(Control + W); activated => { Store.close(); } }
+        // Reached by whatever the focused control has no use for.
+        key-pressed(event) => {
+            if (event.text == Key.DownArrow) { root.scroll-to(scroll.content-y - 60px); return accept; }
+            if (event.text == Key.UpArrow) { root.scroll-to(scroll.content-y + 60px); return accept; }
+            if (event.text == Key.PageDown || event.text == " ") {
+                root.scroll-to(scroll.content-y - 0.85 * root.height);
+                return accept;
+            }
+            if (event.text == Key.PageUp) { root.scroll-to(scroll.content-y + 0.85 * root.height); return accept; }
+            if (event.text == Key.Home) { root.scroll-to(0px); return accept; }
+            if (event.text == Key.End) { root.scroll-to(-scroll.content-height); return accept; }
+            reject
+        }
+
+        // Placed by hand: `narrow` must not depend on what the content would like to be.
+        HorizontalLayout {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            Sidebar { narrow: root.narrow; width: root.narrow ? 128px : 236px; }
+            main := Rectangle {
+                horizontal-stretch: 1;
+                accessible-role: AccessibleRole.main;
+                property <length> pad: root.narrow ? 24px : 28px;
+                property <bool> settings: Store.tab == Tab.settings;
+
+                scroll := Flickable {
+                    x: 0;
+                    y: 0;
+                    width: main.width;
+                    height: main.height;
+                    content-width: main.width;
+                    mouse-drag-pan-enabled: false;
+                    content-height: max(self.height, content.preferred-height);
+                    content := VerticalLayout {
+                        // Messages fill the page and centre themselves.
+                        alignment: main.settings || Store.screen == Screen.device ? start : stretch;
+                        padding: main.pad;
+                        padding-left: max(main.pad, (main.width - 1040px) / 2);
+                        padding-right: self.padding-left;
+                        if !main.settings && Store.screen == Screen.device: DevicePage { }
+                        if !main.settings && Store.screen != Screen.device: Message { }
+                        if main.settings: SettingsPage { }
+                    }
+                }
+
+                // Own scroll bar: thin, no buttons.
+                bar := Rectangle {
+                    property <length> range: scroll.content-height - scroll.height;
+                    visible: self.range > 1px;
+                    x: parent.width - 10px;
+                    y: 6px;
+                    width: 6px;
+                    height: parent.height - 12px;
+                    thumb := Rectangle {
+                        height: max(36px, bar.height * scroll.height / scroll.content-height);
+                        y: (bar.height - self.height) * clamp(-scroll.content-y / max(1px, bar.range), 0, 1);
+                        border-radius: 3px;
+                        background: grab.has-hover || grab.pressed ? Theme.scroll-hover : Theme.button;
+                        grab := TouchArea {
+                            moved => {
+                                scroll.content-y = clamp(scroll.content-y
+                                    - (self.mouse-y - self.pressed-y) * bar.range / (bar.height - thumb.height),
+                                    -bar.range, 0px);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Another page starts at its top.
+    property <Tab> tab: Store.tab;
+    changed tab => { scroll.content-y = 0px; }
+    property <string> device: Store.page.addr;
+    changed device => { scroll.content-y = 0px; }
+
+    property <int> reveal: Reveal.count;
+    changed reveal => {
+        if (Reveal.y < 16px) {
+            scroll.content-y = min(0px, scroll.content-y + 16px - Reveal.y);
+        } else if (Reveal.y + Reveal.height > root.height - 16px) {
+            scroll.content-y = max(root.height - scroll.content-height,
+                scroll.content-y - (Reveal.y + Reveal.height + 16px - root.height));
+        }
+    }
+}

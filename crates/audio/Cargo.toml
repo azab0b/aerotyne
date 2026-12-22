@@ -1,0 +1,18 @@
+[package]
+name = "aerotyne-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+model.workspace = true
+anyhow.workspace = true
+log.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+zbus.workspace = true
+libpulse-binding = "2.30"
+
+[dev-dependencies]
+zbus = { version = "6", default-features = false, features = ["tokio", "service"] }

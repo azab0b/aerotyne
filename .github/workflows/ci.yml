@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config dbus dbus-tests desktop-file-utils fonts-dejavu-core \
+            libdbus-1-dev libfontconfig-dev libpulse-dev libwayland-dev libxkbcommon-dev
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Packaging files
+        run: |
+          desktop-file-validate packaging/io.github.azab0b.aerotyne.desktop
+          bash -n packaging/PKGBUILD
+          shellcheck packaging/install.sh
+
+      - name: Build
+        run: cargo build --release --locked -p aerotyne-app
+
+      - name: Smoke test
+        run: |
+          ./target/release/aerotyne --version
+          ./target/release/aerotyne --help
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: aerotyne-x86_64
+          path: target/release/aerotyne

@@ -1,0 +1,10 @@
+[package]
+name = "aerotyne-proto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+model.workspace = true
+aes = "0.9"

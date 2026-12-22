@@ -1,0 +1,16 @@
+# Optional alternative to "Start at login" in the app: restarts Aerotyne if it ever crashes.
+# Use one of the two, not both:  systemctl --user enable --now aerotyne
+[Unit]
+Description=Aerotyne, AirPods on Linux
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/aerotyne --hidden
+Restart=on-failure
+RestartSec=3
+# Held devices are unblocked on the way out, which may take up to 3 seconds.
+TimeoutStopSec=8
+
+[Install]
+WantedBy=graphical-session.target

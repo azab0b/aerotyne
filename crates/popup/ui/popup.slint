@@ -1,0 +1,209 @@
+// Corner card. The window is the card plus a transparent margin that holds the shadow and
+// gives the slide-in somewhere to come from.
+
+import "../../../assets/fonts/BricolageGrotesque-Bold.ttf";
+import "../../../assets/fonts/BricolageGrotesque-ExtraBold.ttf";
+import "../../../assets/fonts/InstrumentSans-Medium.ttf";
+import "../../../assets/fonts/InstrumentSans-SemiBold.ttf";
+import "../../../assets/fonts/InstrumentSans-Bold.ttf";
+
+export struct Bar { percent: int, label: string, low: bool }
+export enum Accent { in-ear, headset, hold }
+struct Colors { fill: color, ink: color, soft: color }
+
+// Same values as Theme in the window (crates/ui/ui/store.slint).
+global Theme {
+    out property <string> display: "Bricolage Grotesque";
+    out property <color> card: #1d1e23;
+    // Not in the design: without an edge the card disappears on a dark desktop.
+    out property <color> edge: #2b2c33;
+    out property <color> shadow: #00000070;
+    out property <color> button: #3a3b44;
+    out property <color> button-hover: #464751;
+    out property <color> track: #3f404a;
+    out property <color> ink: #f5f4f0;
+    out property <color> dim: #b4b5bd;
+    out property <color> low: #ff7a66;
+    pure public function look(accent: Accent) -> Colors {
+        accent == Accent.hold ? { fill: #ffd84a, ink: #1c1500, soft: #ffd84a }
+            : accent == Accent.headset ? { fill: #ff8a3d, ink: #2b1000, soft: #ffab70 }
+            : { fill: #2f4bf0, ink: #ffffff, soft: #93a5ff }
+    }
+}
+
+component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <Colors> colors;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked <=> touch.clicked;
+
+    height: 44px;
+    border-radius: 13px;
+    background: primary
+        ? (touch.pressed ? colors.fill.darker(10%) : touch.has-hover ? colors.fill.brighter(12%) : colors.fill)
+        : (touch.pressed ? Theme.track : touch.has-hover ? Theme.button-hover : Theme.button);
+
+    accessible-role: button;
+    accessible-label: text;
+
+    touch := TouchArea { }
+    Text {
+        text: root.text;
+        color: root.primary ? root.colors.ink : Theme.ink;
+        font-size: 13px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        width: 100%;
+        height: 100%;
+        overflow: elide;
+    }
+}
+
+export component Popup inherits Window {
+    in property <string> heading;
+    in property <string> detail;
+    in property <[image]> art;
+    in property <bool> art-dim;
+    in property <Accent> accent;
+    property <Colors> colors: Theme.look(root.accent);
+    in property <[Bar]> bars;
+    in property <string> secondary;
+    in property <string> primary;
+
+    out property <length> card-height: body.preferred-height;
+    /// The pointer is on this button; 0 is none.
+    property <int> hot;
+    out property <bool> over-button: hot != 0;
+
+    callback dismiss();
+    callback accept();
+
+    background: transparent;
+    default-font-family: "Instrument Sans";
+    default-font-weight: 500;
+    width: 388px;
+
+    card := Rectangle {
+        x: 24px;
+        y: parent.height - self.height - 24px;
+        width: 340px;
+        height: root.card-height;
+        background: Theme.card;
+        border-radius: 26px;
+        border-width: 1px;
+        border-color: Theme.edge;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: 20px;
+        drop-shadow-offset-y: 4px;
+
+        TouchArea { clicked => { root.dismiss(); } }
+
+        body := VerticalLayout {
+            padding: 10px;
+            spacing: 16px;
+
+            Rectangle {
+                height: 158px;
+                border-radius: 17px;
+                background: root.colors.fill;
+                HorizontalLayout {
+                    padding: 14px;
+                    spacing: 18px;
+                    alignment: center;
+                    for img in root.art: Rectangle {
+                        width: 130px;
+                        // Already scaled to device pixels; the renderer only does nearest neighbour.
+                        Image {
+                            source: img;
+                            width: img.width * 1phx;
+                            height: img.height * 1phx;
+                            opacity: root.art-dim ? 0.6 : 1;
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-bottom: root.bars.length == 0 && root.primary == "" ? 10px : 0px;
+                spacing: 4px;
+                Text {
+                    text: root.heading;
+                    color: Theme.ink;
+                    font-family: Theme.display;
+                    font-size: 22px;
+                    font-weight: 800;
+                    letter-spacing: -0.4px;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.detail;
+                    color: Theme.dim;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+            }
+
+            if root.bars.length > 0: HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-bottom: root.primary == "" ? 10px : 0px;
+                spacing: 16px;
+                for bar in root.bars: VerticalLayout {
+                    horizontal-stretch: 1;
+                    preferred-width: 0px;
+                    min-width: 0px;
+                    spacing: 7px;
+                    Text {
+                        text: bar.percent + "%";
+                        color: Theme.ink;
+                        font-family: Theme.display;
+                        font-size: 20px;
+                        font-weight: 700;
+                    }
+                    Rectangle {
+                        height: 6px;
+                        border-radius: 3px;
+                        background: Theme.track;
+                        Rectangle {
+                            x: 0;
+                            width: max(bar.percent == 0 ? 0px : parent.height, parent.width * bar.percent / 100);
+                            border-radius: 3px;
+                            background: bar.low ? Theme.low : root.colors.soft;
+                        }
+                    }
+                    Text {
+                        text: bar.label;
+                        color: bar.low ? Theme.low : Theme.dim;
+                        font-size: 12px;
+                        font-weight: bar.low ? 700 : 500;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            if root.primary != "": HorizontalLayout {
+                spacing: 8px;
+                Action {
+                    text: root.secondary;
+                    preferred-width: 0px;
+                    horizontal-stretch: 1;
+                    changed hovered => { root.hot = self.hovered ? 1 : root.hot == 1 ? 0 : root.hot; }
+                    clicked => { root.dismiss(); }
+                }
+                Action {
+                    text: root.primary;
+                    primary: true;
+                    colors: root.colors;
+                    preferred-width: 0px;
+                    horizontal-stretch: 1;
+                    changed hovered => { root.hot = self.hovered ? 2 : root.hot == 2 ? 0 : root.hot; }
+                    clicked => { root.accept(); }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,48 @@
+[Desktop Entry]
+Version=1.5
+Type=Application
+Name=Aerotyne
+GenericName=AirPods Control
+Comment=Battery, listening modes and settings for AirPods
+Exec=aerotyne
+Icon=io.github.azab0b.aerotyne
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=AirPods;Bluetooth;Headphones;Earbuds;Battery;ANC;
+StartupNotify=true
+StartupWMClass=io.github.azab0b.aerotyne
+SingleMainWindow=true
+Actions=toggle;cycle;anc;transparency;adaptive;off;connect;disconnect;
+
+# KDE offers each of these in System Settings, Keyboard, Shortcuts.
+[Desktop Action toggle]
+Name=Show or hide the window
+Exec=aerotyne toggle
+
+[Desktop Action cycle]
+Name=Next listening mode
+Exec=aerotyne mode cycle
+
+[Desktop Action anc]
+Name=Noise cancelling
+Exec=aerotyne mode anc
+
+[Desktop Action transparency]
+Name=Transparency
+Exec=aerotyne mode transparency
+
+[Desktop Action adaptive]
+Name=Adaptive
+Exec=aerotyne mode adaptive
+
+[Desktop Action off]
+Name=Listening mode off
+Exec=aerotyne mode off
+
+[Desktop Action connect]
+Name=Connect AirPods
+Exec=aerotyne connect
+
+[Desktop Action disconnect]
+Name=Disconnect AirPods
+Exec=aerotyne disconnect

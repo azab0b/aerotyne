@@ -1,0 +1,3 @@
+# Keeps builds from taking over the machine.
+[build]
+jobs = 6

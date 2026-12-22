@@ -1,0 +1,16 @@
+[package]
+name = "aerotyne-bt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+model.workspace = true
+proto.workspace = true
+log.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+zbus = { workspace = true, features = ["service", "object-manager"] }
+libc = "0.2"
+serde.workspace = true

@@ -1,0 +1,63 @@
+# Builds the checkout this file sits in:  cd packaging && makepkg -si
+pkgname=aerotyne-git
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='AirPods on Linux: battery, listening modes, AAC, heart rate'
+arch=(x86_64 aarch64)
+url='https://github.com/azab0b/aerotyne'
+license=(GPL-3.0-or-later)
+depends=(bluez dbus fontconfig gcc-libs glibc hicolor-icon-theme libpulse libxkbcommon wayland)
+makedepends=(cargo)
+optdepends=('bluez-utils: BlueZ version in "aerotyne doctor"'
+            'pipewire-pulse: audio features when using PipeWire'
+            'xdg-desktop-portal: tray icon that matches a light panel')
+provides=(aerotyne)
+conflicts=(aerotyne)
+# makepkg's lto flags do not fit C code linked by rustc; Cargo.toml turns on Rust's own.
+options=(!lto !debug)
+
+_src="$startdir/.."
+
+pkgver() {
+  cd "$_src"
+  local version
+  version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+  if git rev-parse --short HEAD &>/dev/null; then
+    printf '%s.r%s.g%s' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+  else
+    printf '%s' "$version"
+  fi
+}
+
+prepare() {
+  cd "$_src"
+  cargo fetch --locked
+}
+
+# The same for build and check, or everything is compiled twice.
+_cargo_env() {
+  export CARGO_TARGET_DIR="$srcdir/target"
+  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=/build --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
+}
+
+build() {
+  cd "$_src"
+  _cargo_env
+  cargo build --frozen --release -p aerotyne-app
+}
+
+check() {
+  cd "$_src"
+  _cargo_env
+  cargo test --frozen --release -p aerotyne-app -p aerotyne-engine -p aerotyne-proto
+}
+
+package() {
+  cd "$_src"
+  local id=io.github.azab0b.aerotyne
+  install -Dm755 "$srcdir/target/release/aerotyne" "$pkgdir/usr/bin/aerotyne"
+  install -Dm644 "packaging/$id.desktop" "$pkgdir/usr/share/applications/$id.desktop"
+  install -Dm644 assets/aerotyne.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
+  install -Dm644 packaging/aerotyne.service "$pkgdir/usr/lib/systemd/user/aerotyne.service"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

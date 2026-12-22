@@ -1,0 +1,171 @@
+export enum RowKind { toggle, choice, slider, info, edit, action }
+export enum Tone { good, charging, low }
+export enum Screen { starting, unavailable, powered-off, empty, device }
+// Turning Bluetooth on: not asked, asked, or asked in vain.
+export enum Power { idle, waiting, failed }
+export enum Tab { device, settings }
+
+export struct Row {
+    id: int,
+    kind: RowKind,
+    title: string,
+    sub: string,
+    enabled: bool,
+    on: bool,
+    // Selected option or slider position.
+    value: int,
+    text: string,
+    options: [string],
+    // The selected option is painted mint: the good codec is in use.
+    mint: bool,
+}
+
+export struct DeviceCard {
+    addr: string,
+    name: string,
+    status: string,
+    // Status for the narrow sidebar.
+    brief: string,
+    button: string,
+    primary: bool,
+    enabled: bool,
+    // A request is running: keeps the focus, ignores presses.
+    busy: bool,
+    selected: bool,
+    headset: bool,
+    art: image,
+}
+
+export struct Level { label: string, percent: int, tone: Tone }
+
+export struct Page {
+    addr: string,
+    name: string,
+    sub: string,
+    error: string,
+    connected: bool,
+    headset: bool,
+    has-modes: bool,
+    has-strength: bool,
+    has-controls: bool,
+}
+
+export struct Heart {
+    id: int,
+    shown: bool,
+    on: bool,
+    // Readings are coming in right now.
+    live: bool,
+    enabled: bool,
+    value: string,
+    caption: string,
+}
+
+export struct Guard { id: int, shown: bool, holding: bool, on: bool, title: string, sub: string }
+
+// The colours of one device: a solid fill, what is written on it, a darker track, a line for dark ground.
+export struct Accent { fill: color, ink: color, deep: color, soft: color }
+
+// Everything the window shows, and everything it can ask for.
+export global Store {
+    in property <string> app-name;
+    // Artwork comes rasterised for this scale factor.
+    in property <float> scale: 1;
+
+    in property <Screen> screen;
+    in-out property <Tab> tab;
+    in property <[DeviceCard]> cards;
+    in property <Page> page;
+    in property <image> hero;
+    // Empty for headsets.
+    in property <image> hero-case;
+    in property <Power> power;
+    in property <[Level]> levels;
+    in property <Row> mode;
+    in property <Row> strength;
+    in property <Heart> heart;
+    in property <int> heart-revision;
+    in property <Guard> guard;
+    in property <Row> guard-level;
+    in property <[Row]> sound;
+    in property <[Row]> connection;
+    in property <[Row]> controls;
+    in property <[Row]> about;
+    in property <[Row]> app;
+    in property <[Row]> notifications;
+    in property <[Row]> audio;
+
+    callback select(addr: string);
+    callback act(addr: string);
+    callback toggle(id: int, on: bool);
+    callback pick(id: int, index: int);
+    callback slide(id: int, value: int, done: bool);
+    callback edit(id: int, text: string);
+    callback press(id: int);
+    callback power-on();
+    callback close();
+    // SVG path of the heart rate line, in pixels.
+    pure callback heart-line(revision: int, width: length, height: length) -> string;
+    // The same line closed along the bottom, to fill.
+    pure callback heart-area(revision: int, width: length, height: length) -> string;
+    pure callback heart-end(revision: int, width: length, height: length) -> length;
+}
+
+// Every colour lives here, so that a light theme only has to replace this.
+export global Theme {
+    out property <string> display: "Bricolage Grotesque";
+    out property <string> body: "Instrument Sans";
+
+    out property <color> bg: #121317;
+    out property <color> side: #18191d;
+    out property <color> card: #1d1e23;
+    out property <color> raised: #2b2c33;
+    out property <color> raised-hover: #34353d;
+    out property <color> button: #3a3b44;
+    out property <color> button-hover: #464751;
+    out property <color> track: #3f404a;
+    out property <color> knob-off: #c4c4cc;
+    out property <color> ink: #f5f4f0;
+    out property <color> dim: #b4b5bd;
+    out property <color> option: #e4e3e8;
+    out property <color> scroll-hover: #5b5d67;
+    out property <color> selection: #55575f;
+    out property <color> error: #2f1f1f;
+    out property <color> error-ink: #ff9c8c;
+
+    // Heart rate, charge guard, AAC.
+    out property <color> pink: #ff9dbd;
+    out property <color> pink-ink: #45051e;
+    out property <color> pink-fill: #ff7ba6;
+    out property <color> yellow: #ffd84a;
+    out property <color> yellow-ink: #1c1500;
+    out property <color> yellow-option: #ecc02e;
+    out property <color> mint: #a9ecc9;
+    out property <color> mint-ink: #06301c;
+
+    pure public function look(headset: bool) -> Accent {
+        headset
+            ? { fill: #ff8a3d, ink: #2b1000, deep: #d9691f, soft: #ffab70 }
+            : { fill: #2f4bf0, ink: #ffffff, deep: #1f34b8, soft: #93a5ff }
+    }
+    // The accent of the device on the page. MainWindow fades it, a global cannot animate.
+    property <Accent> own: root.look(false);
+    in-out property <color> fill: root.own.fill;
+    in-out property <color> fill-ink: root.own.ink;
+    in-out property <color> deep: root.own.deep;
+    in-out property <color> soft: root.own.soft;
+
+    out property <duration> quick: 150ms;
+}
+
+// Keyboard focus asks the page to scroll the focused control into view.
+export global Reveal {
+    out property <length> y;
+    out property <length> height;
+    out property <int> count;
+    public function show(y: length, height: length) {
+        root.y = y;
+        root.height = height;
+        root.count += 1;
+    }
+}

@@ -1,0 +1,32 @@
+[package]
+name = "aerotyne-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+# Only for comparing renderers with examples/bench.rs; the app ships the software one.
+femtovg = ["slint/renderer-femtovg"]
+skia = ["slint/renderer-skia"]
+
+[dependencies]
+model.workspace = true
+anyhow.workspace = true
+log.workspace = true
+tokio.workspace = true
+slint = { version = "~1.19", default-features = false, features = [
+    "std", "compat-1-2", "accessibility", "backend-winit", "renderer-software", "software-renderer-path",
+    "software-renderer-systemfonts", "unstable-winit-030",
+] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+# Raising an already mapped window: winit only takes activation tokens at window creation.
+wayland-client = { version = "0.31", features = ["system"] }
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+
+[build-dependencies]
+slint-build = "~1.19"
+
+[dev-dependencies]
+serde_json.workspace = true

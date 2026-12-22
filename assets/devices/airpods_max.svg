@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 420" width="400" height="420">
+<defs>
+<linearGradient id="cupL" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8f949e"/><stop offset=".22" stop-color="#f4f5f7"/><stop offset=".6" stop-color="#d3d6dc"/><stop offset="1" stop-color="#9a9fa9"/></linearGradient>
+<linearGradient id="cupR" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#8f949e"/><stop offset=".22" stop-color="#f4f5f7"/><stop offset=".6" stop-color="#d3d6dc"/><stop offset="1" stop-color="#9a9fa9"/></linearGradient>
+<linearGradient id="padL" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7d828c"/><stop offset=".45" stop-color="#c3c7ce"/><stop offset="1" stop-color="#e6e8ec"/></linearGradient>
+<linearGradient id="padR" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#7d828c"/><stop offset=".45" stop-color="#c3c7ce"/><stop offset="1" stop-color="#e6e8ec"/></linearGradient>
+<linearGradient id="arm" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8b909a"/><stop offset=".5" stop-color="#fbfbfc"/><stop offset="1" stop-color="#8b909a"/></linearGradient>
+<linearGradient id="band" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fafafb"/><stop offset="1" stop-color="#b4b8c0"/></linearGradient>
+</defs>
+<path d="M62 214 C52 92 112 26 200 26 C288 26 348 92 338 214" fill="none" stroke="#8b909a" stroke-width="20" stroke-linecap="round"/>
+<path d="M62 214 C52 92 112 26 200 26 C288 26 348 92 338 214" fill="none" stroke="url(#band)" stroke-width="16" stroke-linecap="round"/>
+<path d="M92 104 C122 62 158 50 200 50 C242 50 278 62 308 104 C276 82 242 72 200 72 C158 72 124 82 92 104 Z" fill="#a5aab4" opacity=".75"/>
+<rect x="56" y="176" width="12" height="62" rx="5" fill="url(#arm)"/>
+<rect x="332" y="176" width="12" height="62" rx="5" fill="url(#arm)"/>
+<g transform="rotate(-9 92 306)">
+<rect x="88" y="222" width="62" height="168" rx="31" fill="url(#padL)"/>
+<rect x="38" y="214" width="78" height="184" rx="38" fill="url(#cupL)"/>
+<rect x="49" y="232" width="7" height="148" rx="3.5" fill="#ffffff" opacity=".55"/>
+</g>
+<g transform="rotate(9 308 306)">
+<rect x="250" y="222" width="62" height="168" rx="31" fill="url(#padR)"/>
+<rect x="284" y="214" width="78" height="184" rx="38" fill="url(#cupR)"/>
+<rect x="344" y="232" width="7" height="148" rx="3.5" fill="#ffffff" opacity=".55"/>
+<rect x="314" y="204" width="24" height="13" rx="5" fill="#c9ccd3" stroke="#8b909a" stroke-width="1.5"/>
+</g>
+</svg>
