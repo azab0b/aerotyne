@@ -85,6 +85,7 @@ impl Engine {
                 out: Outbox::default(),
                 state_due: None,
                 config_due: None,
+                slots: Vec::new(),
             },
             devs,
             configs,
@@ -103,6 +104,7 @@ impl Engine {
     pub fn begin(&mut self, now: Instant) {
         self.cx.now = now;
         self.cx.wall = unix_now();
+        self.cx.slots = self.devs.values().filter_map(Dev::slot).collect();
     }
 
     /// Runs whatever is due and settles what depends on the whole picture.
@@ -130,11 +132,27 @@ impl Engine {
             self.owners.clear();
             self.cx.state_due.get_or_insert(self.cx.now);
         }
+        self.share_codecs();
         self.update_scan();
     }
 
+    /// Someone puts on a pair while another, connected but unused, occupies the codec it should have.
+    fn share_codecs(&mut self) {
+        self.cx.slots = self.devs.values().filter_map(Dev::slot).collect();
+        let mut leave = Vec::new();
+        for d in self.devs.values_mut() {
+            let codec = d.awaited();
+            if let (Some(holder), Some(codec)) = (d.wait_for_codec(&mut self.cx), codec) {
+                leave.push((holder, d.st.name.clone(), codec));
+            }
+        }
+        for (holder, name, codec) in leave {
+            self.with(&holder, |d, cx| d.give_way(&name, &codec, cx));
+        }
+    }
+
     pub fn next_deadline(&self) -> Option<Instant> {
-        let devs = self.devs.values().filter_map(Dev::deadline);
+        let devs = self.devs.values().filter_map(|d| d.deadline(self.cx.now));
         devs.chain(self.cx.state_due).chain(self.cx.config_due).chain(self.scan_plan().1).min()
     }
 

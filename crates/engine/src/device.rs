@@ -9,6 +9,12 @@ use model::*;
 use std::time::Duration;
 use tokio::time::Instant;
 
+/// A codec change takes about a second when it works.
+const SWITCH_WAIT: Duration = Duration::from_secs(5);
+/// How long a new connection gets to say whether it is worn.
+const WEAR_WAIT: Duration = Duration::from_secs(5);
+/// From a device being gone until its codec can be used by another one.
+const FREE_WAIT: Duration = Duration::from_secs(1);
 /// A connection this soon after the user cancelled was already on its way.
 const CANCELLED: Duration = Duration::from_secs(5);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(40);
@@ -59,11 +65,28 @@ pub struct Cx {
     pub out: Outbox,
     pub state_due: Option<Instant>,
     pub config_due: Option<Instant>,
+    /// Who occupies which codec, as of the start of this step.
+    pub slots: Vec<Slot>,
+}
+
+/// The sound server has one place per codec, and a connected device keeps its place even while its card is
+/// off. A second device cannot use that codec until the first one disconnects.
+pub struct Slot {
+    pub addr: Addr,
+    /// None: the card has been off for as long as we know it.
+    pub codec: Option<Codec>,
+    /// Nobody is listening on it.
+    pub idle: bool,
 }
 
 impl Cx {
     pub fn drowsy(&self) -> bool {
         self.asleep || self.awake_since.is_some_and(|t| self.now - t < Duration::from_secs(10))
+    }
+    /// Who keeps `addr` from using `codec`? `tried`: it did not work, so suspect the unknown ones as well.
+    pub fn holder(&self, addr: &str, codec: &Codec, tried: bool) -> Option<&Slot> {
+        let others = || self.slots.iter().filter(|s| s.addr != addr);
+        others().find(|s| s.codec.as_ref() == Some(codec)).or_else(|| others().find(|s| tried && s.codec.is_none()))
     }
     fn save_state(&mut self, within: Duration) {
         let at = self.now + within;
@@ -130,6 +153,27 @@ struct Audio {
     want_default: bool,
     /// Profile to go back to if the card returns switched off by our last release.
     left_off: Option<String>,
+    /// Active profile and codec as the sound server last told us; `card` runs ahead of it.
+    seen: Option<(String, Option<Codec>)>,
+    /// Last codec the card really used on this connection.
+    slot: Option<Codec>,
+    /// Codec asked for, and when it should have arrived.
+    asked: Option<(Codec, Instant)>,
+    waiting: Option<Waiting>,
+}
+
+/// Wants a codec that another device occupies.
+struct Waiting {
+    codec: Codec,
+    /// The user picked it, so it does not matter whether the device is worn.
+    manual: bool,
+    since: Instant,
+    /// Switching failed although nobody was known to be in the way.
+    tried: bool,
+    /// The other device has been told to go; once is enough.
+    evicted: bool,
+    /// Nobody is in the way any more; switch then.
+    free_at: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -366,6 +410,9 @@ impl Dev {
             self.sound.left_off = r.profile;
         }
         self.sound.want_default = false;
+        self.sound.slot = None;
+        self.sound.asked = None;
+        self.sound.waiting = None;
         self.publish_battery(cx);
         self.nearby.disconnected_at = Some(cx.now);
         self.nearby.last_close = Some(cx.now);
@@ -911,10 +958,96 @@ impl Dev {
     // ───────────── audio ─────────────
 
     fn switch_profile(&mut self, id: String, cx: &mut Cx) {
-        cx.out.audio.push(AudioCommand::SetProfile(self.addr(), id.clone()));
+        self.sound.waiting = None;
+        self.sound.asked = None;
+        let Some(card) = &mut self.sound.card else { return };
+        let mut id = id;
+        let codec = |card: &AudioState, id: &str| policy::codec_of(card, id).filter(|_| id.starts_with("a2dp")).cloned();
+        if let Some(wanted) = codec(card, &id)
+            && cx.holder(&self.st.addr, &wanted, false).is_some()
+        {
+            let manual = self.sound.manual;
+            self.sound.waiting =
+                Some(Waiting { codec: wanted, manual, since: cx.now, tried: false, evicted: false, free_at: None });
+            if card.active_profile != OFF {
+                return;
+            }
+            // Any sound is better than none meanwhile.
+            let free = |p: &&AudioProfile| cx.holder(&self.st.addr, &p.codec, false).is_none();
+            let profiles: Vec<_> = card.profiles.iter().filter(free).cloned().collect();
+            let Some(other) = policy::best_a2dp(&profiles) else { return };
+            id = other.into();
+        }
+        self.sound.asked = codec(card, &id).map(|c| (c, cx.now + SWITCH_WAIT));
         self.sound.set_at = Some(cx.now);
-        if let Some(card) = &mut self.sound.card {
-            card.active_profile = id;
+        cx.out.audio.push(AudioCommand::SetProfile(self.st.addr.clone(), id.clone()));
+        card.active_profile = id;
+    }
+
+    /// What this device occupies at the sound server, if it is connected at all.
+    pub fn slot(&self) -> Option<Slot> {
+        let card = self.sound.card.as_ref().filter(|_| self.connected)?;
+        let before = self.ear.released.as_ref().and_then(|r| r.profile.as_deref()).or(self.sound.left_off.as_deref());
+        let codec = self.sound.slot.clone().or_else(|| before.and_then(|id| policy::codec_of(card, id)).cloned());
+        let off = card.active_profile == OFF;
+        let unused = self.ear.worn == Some(0) && !card.is_default_output && !policy::is_call(card);
+        // On a call profile without a known codec there is nothing to say about it.
+        (codec.is_some() || off).then(|| Slot { addr: self.addr(), codec, idle: off || unused })
+    }
+
+    /// The device that has to go for this one to get its codec. Also switches once the way is free.
+    pub fn wait_for_codec(&mut self, cx: &mut Cx) -> Option<Addr> {
+        let call = self.sound.card.as_ref().is_none_or(policy::is_call);
+        let worn = self.ear.worn;
+        let w = self.sound.waiting.as_mut().filter(|_| self.connected && !call)?;
+        if let Some(holder) = cx.holder(&self.st.addr, &w.codec, w.tried) {
+            w.free_at = None;
+            let in_use = w.manual || worn.is_some_and(|n| n > 0) || worn.is_none() && cx.now >= w.since + WEAR_WAIT;
+            if !holder.idle || !in_use || w.evicted {
+                return None;
+            }
+            w.evicted = true;
+            return Some(holder.addr.clone());
+        }
+        // The sound server needs a moment to notice as well.
+        if cx.now >= *w.free_at.get_or_insert(cx.now + FREE_WAIT) {
+            let codec = self.sound.waiting.take()?.codec;
+            let card = self.sound.card.as_ref()?;
+            let id = card.profiles.iter().filter(|p| p.codec == codec && p.id.starts_with("a2dp"));
+            let id = id.max_by_key(|p| p.priority)?.id.clone();
+            if id != card.active_profile && self.ear.released.is_none() {
+                self.switch_profile(id, cx);
+            }
+        }
+        None
+    }
+
+    /// Make room for `other`.
+    pub fn give_way(&mut self, other: &str, codec: &str, cx: &mut Cx) {
+        log::info!("disconnecting an idle device that occupies {codec}");
+        self.disconnect(cx);
+        self.st.error = Some(format!("Disconnected so that {other} can use {codec}."));
+    }
+
+    /// Codec this device is waiting for.
+    pub fn awaited(&self) -> Option<String> {
+        self.sound.waiting.as_ref().map(|w| w.codec.label())
+    }
+
+    /// The sound server had its time. It says nothing when a switch fails.
+    fn check_switch(&mut self, codec: Codec, cx: &mut Cx) {
+        let (Some(card), Some((id, seen))) = (&mut self.sound.card, &self.sound.seen) else { return };
+        if seen.as_ref() == Some(&codec) && id != OFF {
+            return;
+        }
+        log::warn!("the sound server did not switch to {}", codec.label());
+        card.active_profile = id.clone();
+        if cx.holder(&self.st.addr, &codec, true).is_some() {
+            let manual = self.sound.manual;
+            self.sound.waiting =
+                Some(Waiting { codec, manual, since: cx.now, tried: true, evicted: false, free_at: None });
+        } else if self.sound.manual {
+            self.fail(cx, format!("Could not switch to {}.", codec.label()));
         }
     }
 
@@ -935,8 +1068,14 @@ impl Dev {
             let same_list = policy::codec_set(old) == policy::codec_set(&new);
             if same_list && !ours && a2dp(was) && a2dp(is) && was != is && !off && old.active_profile != OFF {
                 self.sound.manual = true; // changed in the system's own settings
+                self.sound.waiting = None;
             }
         }
+        let codec = policy::codec_of(&new, &new.active_profile).cloned();
+        if new.active_profile.starts_with("a2dp") {
+            self.sound.slot = codec.clone();
+        }
+        self.sound.seen = Some((new.active_profile.clone(), codec));
         self.sound.card = Some(new);
         self.sync_audio(cx);
         if self.ear.resume_at.is_some() && !off {
@@ -947,6 +1086,10 @@ impl Dev {
     pub fn on_card_removed(&mut self) {
         self.sound.card = None;
         self.sound.applied_to = None;
+        self.sound.seen = None;
+        self.sound.slot = None;
+        self.sound.asked = None;
+        self.sound.waiting = None;
         // Same connection, new card (audio server restart): release that one too. Or the connection is about
         // to end. Either way the sound server remembers "off", so remember what was there before.
         if let Some(r) = self.ear.released.take() {
@@ -962,6 +1105,8 @@ impl Dev {
         let call = policy::is_call(card);
         if self.ear.release_due && !call {
             self.ear.release_due = false;
+            self.sound.asked = None;
+            self.sound.waiting = None;
             let off = card.active_profile == OFF;
             let left_off = self.sound.left_off.take();
             self.ear.released = Some(Released {
@@ -1026,6 +1171,13 @@ impl Dev {
 
     pub fn set_profile(&mut self, id: String, cx: &mut Cx) {
         if self.need_card(cx) {
+            let codec = self.sound.card.as_ref().and_then(|c| policy::codec_of(c, &id));
+            if let Some(codec) = codec.filter(|_| id.starts_with("a2dp"))
+                && cx.holder(&self.st.addr, codec, false).is_some_and(|s| !s.idle)
+            {
+                let codec = codec.label();
+                return self.fail(cx, format!("Your other AirPods are using {codec}. Only one pair can at a time."));
+            }
             self.sound.manual = true;
             self.ear.released = None;
             self.ear.release_due = false;
@@ -1194,6 +1346,7 @@ impl Dev {
         if old.codec != c.codec {
             self.sound.manual = false;
             self.sound.applied_to = None;
+            self.sound.waiting = None;
             self.sound.auto_switches = 0;
         }
         if c.ear_detection == EarDetection::Off {
@@ -1210,7 +1363,7 @@ impl Dev {
         cx.save_config();
     }
 
-    pub fn deadline(&self) -> Option<Instant> {
+    pub fn deadline(&self, now: Instant) -> Option<Instant> {
         [
             self.gone_at,
             self.link_deadline,
@@ -1221,10 +1374,17 @@ impl Dev {
             self.ear.resume_at,
             self.heart_deadline,
             self.session_deadline,
+            self.sound.asked.as_ref().map(|a| a.1),
+            self.waiting_deadline(now),
         ]
         .into_iter()
         .flatten()
         .min()
+    }
+
+    fn waiting_deadline(&self, now: Instant) -> Option<Instant> {
+        let w = self.sound.waiting.as_ref()?;
+        w.free_at.or(Some(w.since + WEAR_WAIT)).filter(|t| *t > now)
     }
 
     fn quiet_deadline(&self) -> Option<Instant> {
@@ -1264,6 +1424,9 @@ impl Dev {
         if due(&mut self.session_deadline) && !self.st.controls_ready {
             self.restore(cx);
             self.sync_audio(cx);
+        }
+        if let Some((codec, _)) = self.sound.asked.take_if(|a| a.1 <= now) {
+            self.check_switch(codec, cx);
         }
         self.retry_block(cx);
     }

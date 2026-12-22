@@ -22,10 +22,19 @@ pub enum Glyph {
 }
 
 pub fn render(look: &Look) -> Vec<ksni::Icon> {
+    at_every_size(|size| draw(look, size))
+}
+
+/// A heart above the number; a dash while there is no reading.
+pub fn render_pulse(bpm: Option<u8>, dark_panel: bool) -> Vec<ksni::Icon> {
+    at_every_size(|size| draw_pulse(bpm, dark_panel, size))
+}
+
+fn at_every_size(draw: impl Fn(u32) -> Option<Pixmap>) -> Vec<ksni::Icon> {
     SIZES
         .iter()
         .filter_map(|&size| {
-            let pixmap = draw(look, size)?;
+            let pixmap = draw(size)?;
             let argb = |p: &PremultipliedColorU8| {
                 let c = p.demultiply();
                 [c.alpha(), c.red(), c.green(), c.blue()]
@@ -36,10 +45,88 @@ pub fn render(look: &Look) -> Vec<ksni::Icon> {
         .collect()
 }
 
+fn ink(dark_panel: bool) -> Color {
+    if dark_panel { Color::from_rgba8(252, 252, 252, 255) } else { Color::from_rgba8(35, 38, 41, 255) }
+}
+
+fn draw_pulse(bpm: Option<u8>, dark_panel: bool, size: u32) -> Option<Pixmap> {
+    let mut pixmap = Pixmap::new(size, size)?;
+    let s = size as f32;
+    let solid = |colour| {
+        let mut paint = Paint { anti_alias: true, ..Default::default() };
+        paint.set_color(colour);
+        paint
+    };
+    let pink = if dark_panel { Color::from_rgba8(255, 95, 130, 255) } else { Color::from_rgba8(224, 36, 84, 255) };
+    // The heart is 10 by 9 units.
+    let heart_height = (s * 0.36).round();
+    let unit = heart_height / 9.0;
+    let to = Transform::from_row(unit, 0.0, 0.0, unit, s / 2.0 - 5.0 * unit, 0.0);
+    pixmap.fill_path(&heart()?, &solid(pink), FillRule::Winding, to, None);
+
+    // Digits stand on whole pixels; three of them fill the width.
+    let text = bpm.map_or_else(|| "-".into(), |b| b.to_string());
+    let line = (s / 12.0).round().max(1.0);
+    let gap = (s / 16.0).round().max(1.0);
+    let width = ((s - 2.0 * gap) / 3.0).floor();
+    let top = heart_height + gap;
+    let height = s - top;
+    let count = text.len() as f32;
+    let mut x = ((s - count * width - (count - 1.0) * gap) / 2.0).round();
+    let middle = ((height - line) / 2.0).round();
+    for c in text.chars() {
+        // Segments: top, middle, bottom, then upper left, upper right, lower left, lower right.
+        let on = match c {
+            '0' => 0b1011111,
+            '1' => 0b0000101,
+            '2' => 0b1110110,
+            '3' => 0b1110101,
+            '4' => 0b0101101,
+            '5' => 0b1111001,
+            '6' => 0b1111011,
+            '7' => 0b1000101,
+            '8' => 0b1111111,
+            '9' => 0b1111101,
+            _ => 0b0100000,
+        };
+        let right = width - line;
+        let segments = [
+            (0.0, 0.0, width, line),
+            (0.0, middle, width, line),
+            (0.0, height - line, width, line),
+            (0.0, 0.0, line, middle + line),
+            (right, 0.0, line, middle + line),
+            (0.0, middle, line, height - middle),
+            (right, middle, line, height - middle),
+        ];
+        for (i, (dx, dy, w, h)) in segments.into_iter().enumerate() {
+            if on >> (6 - i) & 1 == 1 {
+                let bar = Rect::from_xywh(x + dx, top + dy, w, h)?;
+                pixmap.fill_rect(bar, &solid(ink(dark_panel)), Transform::identity(), None);
+            }
+        }
+        x += width + gap;
+    }
+    Some(pixmap)
+}
+
+fn heart() -> Option<Path> {
+    let mut b = PathBuilder::new();
+    b.move_to(5.0, 9.0);
+    b.cubic_to(1.8, 6.6, 0.0, 5.0, 0.0, 2.7);
+    b.cubic_to(0.0, 1.1, 1.2, 0.0, 2.6, 0.0);
+    b.cubic_to(3.6, 0.0, 4.5, 0.5, 5.0, 1.4);
+    b.cubic_to(5.5, 0.5, 6.4, 0.0, 7.4, 0.0);
+    b.cubic_to(8.8, 0.0, 10.0, 1.1, 10.0, 2.7);
+    b.cubic_to(10.0, 5.0, 8.2, 6.6, 5.0, 9.0);
+    b.close();
+    b.finish()
+}
+
 fn draw(look: &Look, size: u32) -> Option<Pixmap> {
     let mut pixmap = Pixmap::new(size, size)?;
     let s = size as f32;
-    let ink = if look.dark_panel { Color::from_rgba8(252, 252, 252, 255) } else { Color::from_rgba8(35, 38, 41, 255) };
+    let ink = ink(look.dark_panel);
     let paint = |colour: Color, alpha: f32| {
         let mut colour = colour;
         colour.set_alpha(alpha);
@@ -157,12 +244,33 @@ mod tests {
         assert_eq!(pixel(green, 1, 21), [255, 48, 200, 90]);
     }
 
+    #[test]
+    fn pulse_digits_differ_and_fit() {
+        let icons: Vec<_> = (0..=9).map(|d| render_pulse(Some(100 + d), true)).collect();
+        for size in 0..SIZES.len() {
+            for a in 0..10 {
+                for b in 0..a {
+                    assert_ne!(icons[a][size].data, icons[b][size].data, "{a} and {b} at {}", SIZES[size]);
+                }
+            }
+        }
+        assert_ne!(render_pulse(None, true)[1].data, render_pulse(Some(72), true)[1].data);
+    }
+
     /// `LP_ICON_SHEET=/dir cargo test icon_sheet -- --ignored` writes raw RGBA to look at.
     #[test]
     #[ignore]
     fn icon_sheet() {
         let dir = std::path::PathBuf::from(std::env::var("LP_ICON_SHEET").unwrap());
         for (dark, panel) in [(true, "dark"), (false, "light")] {
+            for bpm in [None, Some(58), Some(72), Some(134), Some(196)] {
+                for icon in render_pulse(bpm, dark) {
+                    let mut rgba = icon.data.clone();
+                    rgba.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.rotate_left(1));
+                    let name = format!("{panel}_pulse_{}_{}.rgba", bpm.unwrap_or(0), icon.width);
+                    std::fs::write(dir.join(name), rgba).unwrap();
+                }
+            }
             for (glyph, kind) in [(Glyph::Buds, "buds"), (Glyph::Headset, "max")] {
                 for (name, connected, level, charging) in
                     [("full", true, 90, false), ("low", true, 15, false), ("charge", true, 40, true), ("off", false, 0, false)]

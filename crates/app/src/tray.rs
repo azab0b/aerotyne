@@ -1,5 +1,5 @@
 //! StatusNotifierItem: battery at a glance, listening modes one click away.
-//! Heart rate is deliberately absent here: panels end up in screenshots and screen shares.
+//! Heart rate has an item of its own, and only if asked for: panels end up in screenshots and screen shares.
 use crate::client::battery_text;
 use crate::icon::{self, Glyph, Look};
 use crate::ipc::{is_up, main_device};
@@ -35,8 +35,9 @@ pub async fn run(engine: engine::Handle, ui: Option<mpsc::UnboundedSender<UiRequ
         tray.view = View::of(&state.borrow_and_update());
     };
 
+    let mut pulse_tray = PulseTray { bpm: None, dark: true, ui: tray.ui };
+    let mut pulse: Option<ksni::Handle<PulseTray>> = None;
     let mut shown = (tray.view, tray.dark);
-    drop((tray.commands, tray.ui));
     loop {
         let next = (View::of(&state.borrow_and_update()), *dark.borrow_and_update());
         // The state changes every second while heart rate runs; the panel need not hear of that.
@@ -47,6 +48,28 @@ pub async fn run(engine: engine::Handle, ui: Option<mpsc::UnboundedSender<UiRequ
                 break;
             }
         }
+        let bpm = pulse_of(&state.borrow());
+        match (bpm, &pulse) {
+            (None, Some(_)) => {
+                if let Some(old) = pulse.take() {
+                    old.shutdown().await;
+                }
+            }
+            (Some(bpm), None) => {
+                (pulse_tray.bpm, pulse_tray.dark) = (bpm, next.1);
+                match pulse_tray.clone().assume_sni_available(true).spawn().await {
+                    Ok(handle) => pulse = Some(handle),
+                    Err(e) => log::warn!("no heart rate in the tray: {e}"),
+                }
+            }
+            (Some(bpm), Some(handle)) if (bpm, next.1) != (pulse_tray.bpm, pulse_tray.dark) => {
+                (pulse_tray.bpm, pulse_tray.dark) = (bpm, next.1);
+                if handle.update(|t| (t.bpm, t.dark) = (bpm, next.1)).await.is_none() {
+                    pulse = None;
+                }
+            }
+            _ => {}
+        }
         tokio::select! {
             () = shutdown.wait() => break,
             changed = state.changed() => if changed.is_err() { break },
@@ -54,7 +77,48 @@ pub async fn run(engine: engine::Handle, ui: Option<mpsc::UnboundedSender<UiRequ
         }
     }
     watcher.abort();
+    if let Some(pulse) = pulse {
+        pulse.shutdown().await;
+    }
     handle.shutdown().await;
+}
+
+/// None: no item. Some(None): being measured, no reading at the moment; the item stays so that the panel does
+/// not jump.
+fn pulse_of(state: &AppState) -> Option<Option<u8>> {
+    let measured = |d: &&DeviceState| is_up(d) && d.heart_rate.status != HeartRateStatus::Off;
+    state.devices.iter().filter(|_| state.settings.heart_rate_in_tray).find(measured).map(|d| d.heart_rate.bpm)
+}
+
+#[derive(Clone)]
+struct PulseTray {
+    bpm: Option<u8>,
+    dark: bool,
+    ui: Option<mpsc::UnboundedSender<UiRequest>>,
+}
+
+impl ksni::Tray for PulseTray {
+    fn id(&self) -> String {
+        format!("{}.heart-rate", crate::APP_ID)
+    }
+    fn title(&self) -> String {
+        "Heart rate".into()
+    }
+    fn category(&self) -> ksni::Category {
+        ksni::Category::Hardware
+    }
+    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+        icon::render_pulse(self.bpm, self.dark)
+    }
+    fn tool_tip(&self) -> ksni::ToolTip {
+        let description = self.bpm.map_or_else(|| "No reading yet".into(), |b| format!("{b} beats per minute"));
+        ksni::ToolTip { title: "Heart rate".into(), description, ..Default::default() }
+    }
+    fn activate(&mut self, _x: i32, _y: i32) {
+        if let Some(ui) = &self.ui {
+            let _ = ui.send(UiRequest::Toggle { token: token() });
+        }
+    }
 }
 
 /// The part of the state the tray shows.
@@ -403,6 +467,19 @@ mod tests {
     fn tray(state: &AppState) -> (AirPodsTray, mpsc::UnboundedReceiver<Command>) {
         let (commands, rx) = mpsc::unbounded_channel();
         (AirPodsTray { view: View::of(state), dark: true, commands, ui: None, shutdown: Shutdown::new() }, rx)
+    }
+
+    #[test]
+    fn pulse_is_shown_only_when_asked_for_and_measured() {
+        let mut state = connected();
+        state.devices[0].heart_rate = HeartRate { status: HeartRateStatus::Live, bpm: Some(72), history: vec![72] };
+        assert_eq!(pulse_of(&state), None, "off by default");
+        state.settings.heart_rate_in_tray = true;
+        assert_eq!(pulse_of(&state), Some(Some(72)));
+        state.devices[0].heart_rate = HeartRate { status: HeartRateStatus::NotWorn, ..Default::default() };
+        assert_eq!(pulse_of(&state), Some(None), "keeps its place");
+        state.devices[0].heart_rate = HeartRate::default();
+        assert_eq!(pulse_of(&state), None);
     }
 
     fn labels(menu: &[MenuItem<AirPodsTray>]) -> Vec<String> {

@@ -9,7 +9,7 @@ pub enum Key {
     AutoConnect, ConnectOnPlay, Guard, GuardLevel, Ear, EarWhen, Release,
     PressSpeed, HoldDuration, Swipe, SwipeInterval, OneBud, Mic, Crown, Tone, CaseSounds, Sleep, AllowOff,
     Name, Model, Firmware, Serial, Address,
-    StartAtLogin, PopupConnect, PopupNearby, ShareBattery,
+    StartAtLogin, PopupConnect, PopupNearby, ShareBattery, HeartInTray,
     Notifications, LowBattery, LowBatteryAt, Full,
     PreferAac, SwitchOutput,
 }
@@ -21,7 +21,7 @@ impl Key {
             Mode, Strength, Heart, MakeOutput, Codec, CodecPreference, Volume, Awareness, Personalised,
             AutoConnect, ConnectOnPlay, Guard, GuardLevel, Ear, EarWhen, Release, PressSpeed, HoldDuration,
             Swipe, SwipeInterval, OneBud, Mic, Crown, Tone, CaseSounds, Sleep, AllowOff, Name, Model,
-            Firmware, Serial, Address, StartAtLogin, PopupConnect, PopupNearby, ShareBattery, Notifications,
+            Firmware, Serial, Address, StartAtLogin, PopupConnect, PopupNearby, ShareBattery, HeartInTray, Notifications,
             LowBattery, LowBatteryAt, Full, PreferAac, SwitchOutput,
         ]
     };
@@ -185,7 +185,7 @@ pub fn view(state: &AppState, selected: Option<&str>, now: u64) -> View {
             .map(|d| card(d, usable, current.is_some_and(|c| c.addr == d.addr), now))
             .collect(),
         page: current.map(|d| page(d, now)),
-        app: app_rows(&state.settings),
+        app: app_rows(state),
         notifications: notification_rows(&state.settings),
         audio: audio_rows(state),
     }
@@ -592,8 +592,9 @@ fn about_rows(d: &DeviceState, ready: bool) -> Vec<Row> {
     rows
 }
 
-fn app_rows(s: &Settings) -> Vec<Row> {
-    vec![
+fn app_rows(state: &AppState) -> Vec<Row> {
+    let s = &state.settings;
+    let mut rows = vec![
         row(Key::StartAtLogin, "Start at login", "Runs in the tray, opens instantly", Kind::Toggle(s.start_at_login)),
         row(Key::PopupConnect, "Show popup on connect", "Battery card in the corner of the screen",
             Kind::Toggle(s.popup_on_connect)),
@@ -601,7 +602,12 @@ fn app_rows(s: &Settings) -> Vec<Row> {
             Kind::Toggle(s.popup_nearby)),
         row(Key::ShareBattery, "Share battery with the desktop", "Shows up in the Plasma battery widget",
             Kind::Toggle(s.share_battery)),
-    ]
+    ];
+    if state.devices.iter().any(|d| d.model.has_heart_rate()) {
+        rows.push(row(Key::HeartInTray, "Heart rate in the taskbar", "Next to the clock while it is being measured",
+            Kind::Toggle(s.heart_rate_in_tray)));
+    }
+    rows
 }
 
 fn notification_rows(s: &Settings) -> Vec<Row> {
@@ -645,6 +651,7 @@ fn settings_command(state: &AppState, key: Key, input: &Input) -> Option<Vec<Com
         (Key::PopupConnect, Input::Toggle(v)) => s.popup_on_connect = *v,
         (Key::PopupNearby, Input::Toggle(v)) => s.popup_nearby = *v,
         (Key::ShareBattery, Input::Toggle(v)) => s.share_battery = *v,
+        (Key::HeartInTray, Input::Toggle(v)) => s.heart_rate_in_tray = *v,
         (Key::Notifications, Input::Toggle(v)) => s.notifications = *v,
         (Key::LowBattery, Input::Toggle(v)) => s.low_battery_at = if *v { 20 } else { 0 },
         (Key::LowBatteryAt, Input::Pick(i)) => s.low_battery_at = WARN_LEVELS.get(*i)?.0,
@@ -965,6 +972,15 @@ mod tests {
         assert_eq!(line.last().unwrap().0, 296.0);
         // Steady pulse: drawn in the middle, not stretched.
         assert!(heart_line(&[60; 30], 300.0, 80.0).iter().all(|p| p.1 == 40.0));
+    }
+
+    #[test]
+    fn heart_rate_in_the_taskbar_needs_a_pair_that_measures_it() {
+        assert!(!keys(&app_rows(&app(device(Model::AirPodsMax)))).contains(&Key::HeartInTray));
+        let s = app(device(Model::AirPodsPro3));
+        assert!(keys(&app_rows(&s)).contains(&Key::HeartInTray));
+        let on = Settings { heart_rate_in_tray: true, ..s.settings.clone() };
+        assert_eq!(commands(&s, None, Key::HeartInTray, &Input::Toggle(true)), [Command::SetSettings(on)]);
     }
 
     #[test]

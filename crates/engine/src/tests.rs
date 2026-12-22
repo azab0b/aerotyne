@@ -697,6 +697,7 @@ async fn aac_is_chosen_once_per_change() {
     r.link(MAX, true).await;
     r.au(AudioEvent::Card(MAX.into(), card("a2dp-sink-sbc", false))).await;
     assert_eq!(r.audio(), [set_profile("a2dp-sink"), AudioCommand::MakeDefault(MAX.into())]);
+    r.au(AudioEvent::Card(MAX.into(), card("a2dp-sink", true))).await;
     r.wait(10).await;
     // Changed in the system mixer: theirs.
     r.au(AudioEvent::Card(MAX.into(), card("a2dp-sink-sbc", false))).await;
@@ -763,6 +764,112 @@ async fn output_is_not_switched_for_devices_connected_before_start() {
     r.au(AudioEvent::Card(PRO.into(), card("a2dp-sink", false))).await;
     assert_eq!(r.audio(), [AudioCommand::MakeDefault(PRO.into())], "paired and connected just now");
     assert_eq!(r.dev(MAX).link, Link::Connected, "both stay connected");
+}
+
+/// The headphones lie on the desk, connected, and occupy AAC. The pods connect and end up on SBC.
+async fn both_connected(max_worn: PodPlace) -> Rig {
+    let mut r = Rig::ready("").await;
+    r.up(MAX).await;
+    r.aap(MAX, wear(PodPlace::InEar, PodPlace::Unknown)).await;
+    r.wait(1).await;
+    r.aap(MAX, wear(max_worn, PodPlace::Unknown)).await;
+    r.wait(1).await;
+    if max_worn != PodPlace::InEar {
+        r.au(AudioEvent::Card(MAX.into(), card("off", false))).await;
+    }
+    r.audio();
+    r.link(PRO, true).await;
+    r.ev(BtEvent::SessionUp(PRO.into())).await;
+    r.au(AudioEvent::Card(PRO.into(), card("a2dp-sink-sbc", false))).await;
+    assert_eq!(r.audio(), [AudioCommand::MakeDefault(PRO.into())], "AAC is taken");
+    r.au(AudioEvent::Card(PRO.into(), card("a2dp-sink-sbc", true))).await;
+    r.bt();
+    r.notes();
+    r
+}
+
+fn pro_profile(id: &str) -> AudioCommand {
+    AudioCommand::SetProfile(PRO.into(), id.into())
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unused_pair_makes_room_for_the_one_being_worn() {
+    let mut r = both_connected(OutOfEar).await;
+    r.aap(PRO, wear(InCase, InCase)).await;
+    r.wait(10).await;
+    assert!(!r.bt().contains(&BtCommand::Disconnect(MAX.into())), "nobody is wearing the pods");
+    r.aap(PRO, wear(InEar, InEar)).await;
+    r.wait(1).await;
+    let sent = r.bt();
+    assert_eq!(sent.iter().filter(|c| **c == BtCommand::Disconnect(MAX.into())).count(), 1);
+    r.audio();
+    r.link(MAX, false).await;
+    assert_eq!(r.dev(MAX).link, Link::Disconnected);
+    assert_eq!(r.dev(MAX).error.as_deref(), Some("Disconnected so that Pro can use AAC."));
+    assert!(!r.audio().contains(&pro_profile("a2dp-sink")), "a moment for the sound server");
+    r.wait(2).await;
+    assert_eq!(r.audio(), [pro_profile("a2dp-sink")]);
+    r.au(AudioEvent::Card(PRO.into(), card("a2dp-sink", true))).await;
+    r.wait(60).await;
+    assert_eq!(r.audio(), []);
+    assert!(!r.bt().iter().any(|c| matches!(c, BtCommand::Disconnect(_) | BtCommand::SetBlocked(..))));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pair_in_use_keeps_its_codec() {
+    let mut r = both_connected(InEar).await;
+    r.aap(PRO, wear(InEar, InEar)).await;
+    r.wait(30).await;
+    r.cmd(Command::SetProfile(PRO.into(), "a2dp-sink".into())).await;
+    assert!(r.dev(PRO).error.unwrap().contains("using AAC"));
+    assert_eq!(r.dev(PRO).audio.unwrap().active_profile, "a2dp-sink-sbc");
+    assert_eq!(r.audio(), []);
+    assert!(!r.bt().contains(&BtCommand::Disconnect(MAX.into())));
+    // It leaves by itself.
+    r.link(MAX, false).await;
+    r.wait(2).await;
+    assert_eq!(r.audio(), [pro_profile("a2dp-sink")]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn picking_a_codec_by_hand_does_not_ask_who_is_worn() {
+    let mut r = both_connected(OutOfEar).await;
+    r.cmd(Command::SetProfile(PRO.into(), "a2dp-sink".into())).await;
+    assert!(r.bt().contains(&BtCommand::Disconnect(MAX.into())));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_switch_that_fails_is_not_shown_as_done() {
+    let mut r = Rig::ready("").await;
+    r.up(PRO).await;
+    r.cmd(Command::SetProfile(PRO.into(), "a2dp-sink-sbc".into())).await;
+    assert_eq!(r.dev(PRO).audio.unwrap().active_profile, "a2dp-sink-sbc");
+    r.wait(6).await;
+    assert_eq!(r.dev(PRO).audio.unwrap().active_profile, "a2dp-sink");
+    assert_eq!(r.dev(PRO).error.as_deref(), Some("Could not switch to SBC."));
+}
+
+/// After a restart nobody knows what a card that is off occupies, until switching fails.
+#[tokio::test(start_paused = true)]
+async fn an_unknown_occupant_is_found_out() {
+    let mut r = Rig::ready("").await;
+    r.link(MAX, true).await;
+    r.cmd(Command::SetDeviceConfig(MAX.into(), DeviceConfig { codec: CodecPreference::System, ..Default::default() })).await;
+    r.au(AudioEvent::Card(MAX.into(), card("off", false))).await;
+    r.link(PRO, true).await;
+    r.aap(PRO, wear(InEar, InEar)).await;
+    r.wait(1).await;
+    r.audio();
+    r.bt();
+    r.au(AudioEvent::Card(PRO.into(), card("a2dp-sink-sbc", false))).await;
+    assert!(r.audio().contains(&pro_profile("a2dp-sink")), "nothing speaks against trying");
+    r.wait(6).await;
+    assert!(r.bt().contains(&BtCommand::Disconnect(MAX.into())));
+    r.link(MAX, false).await;
+    r.wait(2).await;
+    assert_eq!(r.audio(), [pro_profile("a2dp-sink")]);
+    r.wait(60).await;
+    assert_eq!(r.audio(), [], "given up after the second try");
 }
 
 // ───────────── ear detection ─────────────

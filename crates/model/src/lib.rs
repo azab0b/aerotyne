@@ -210,6 +210,8 @@ pub struct Settings {
     /// Publish battery through BlueZ so Plasma/GNOME/UPower show it.
     pub share_battery: bool,
     pub switch_output_on_connect: bool,
+    /// Show the pulse as a tray item of its own while it is being measured.
+    pub heart_rate_in_tray: bool,
 }
 
 impl Default for Settings {
@@ -223,6 +225,8 @@ impl Default for Settings {
             notify_full: false,
             share_battery: true,
             switch_output_on_connect: true,
+            // Panels end up in screenshots and screen shares, so this has to be asked for.
+            heart_rate_in_tray: false,
         }
     }
 }
