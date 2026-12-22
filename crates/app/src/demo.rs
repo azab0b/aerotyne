@@ -72,6 +72,7 @@ impl Pod {
         use Control::*;
         Self {
             device: BtDevice {
+                stream: Stream { playing: true, delay_ms: Some(150) },
                 addr: "02:00:00:00:00:27".into(),
                 name: "Demo AirPods Pro".into(),
                 product_id: Some(0x2027),
@@ -99,6 +100,7 @@ impl Pod {
         use Control::*;
         Self {
             device: BtDevice {
+                stream: Stream { playing: true, delay_ms: Some(150) },
                 addr: "02:00:00:00:00:0A".into(),
                 name: "Demo AirPods Max".into(),
                 product_id: Some(0x200A),
@@ -323,6 +325,10 @@ impl World {
             }
             AapCommand::HeartRate(on) => pod.heart = (on && i == PRO).then_some(0),
             AapCommand::RequestKeys => {}
+            AapCommand::Buffer(ms) => {
+                pod.device.stream.delay_ms = Some(if ms < 100 { 135 } else { 150 });
+                self.device(i);
+            }
         }
     }
 

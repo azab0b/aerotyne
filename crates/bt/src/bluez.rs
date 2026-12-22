@@ -1,5 +1,5 @@
 //! BlueZ calls, signals and error texts.
-use model::BluetoothStatus;
+use model::{BluetoothStatus, Stream};
 use std::collections::HashMap;
 use zbus::{
     Connection, DynamicType, Message, OwnedObjectPath, OwnedVariant, Variant, fdo, message::Type,
@@ -8,6 +8,7 @@ use zbus::{
 pub const SERVICE: &str = "org.bluez";
 pub const ADAPTER: &str = "org.bluez.Adapter1";
 pub const DEVICE: &str = "org.bluez.Device1";
+pub const TRANSPORT: &str = "org.bluez.MediaTransport1";
 pub const BATTERY: &str = "org.bluez.Battery1";
 pub const BATTERY_MANAGER: &str = "org.bluez.BatteryProviderManager1";
 const AAP_UUID: &str = "74ec2172-0bad-4d01-8f77-997b2be0722a";
@@ -79,7 +80,7 @@ pub async fn subscribe(conn: &Connection) -> zbus::Result<()> {
          member='PrepareForSleep'"
             .into(),
     ];
-    rules.extend([ADAPTER, DEVICE, BATTERY].map(|i| {
+    rules.extend([ADAPTER, DEVICE, BATTERY, TRANSPORT].map(|i| {
         format!("type='signal',sender='{SERVICE}',interface='{PROPERTIES}',member='PropertiesChanged',arg0='{i}'")
     }));
     for rule in rules {
@@ -182,6 +183,12 @@ impl Device {
             self.rssi = Some(rssi);
         }
     }
+}
+
+pub fn apply_stream(stream: &mut Stream, props: &Props) {
+    set(&mut stream.playing, prop::<String>(props, "State").map(|s| s == "active"));
+    // Tenths of a millisecond. Zero is what BlueZ says before the device has.
+    set(&mut stream.delay_ms, prop::<u16>(props, "Delay").map(|d| (d > 0).then_some((d + 5) / 10)));
 }
 
 fn set<T>(slot: &mut T, value: Option<T>) {

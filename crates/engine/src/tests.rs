@@ -59,7 +59,7 @@ fn temp_dir() -> PathBuf {
 
 fn dev(addr: &str, connected: bool) -> BtDevice {
     let (name, id) = if addr == MAX { ("Max", 0x200A) } else { ("Pro", 0x2027) };
-    BtDevice { addr: addr.into(), name: name.into(), connected, blocked: false, product_id: Some(id) }
+    BtDevice { addr: addr.into(), name: name.into(), connected, blocked: false, product_id: Some(id), stream: Stream::default() }
 }
 
 fn headset(level: u8, charging: bool) -> AapEvent {
@@ -870,6 +870,47 @@ async fn an_unknown_occupant_is_found_out() {
     assert_eq!(r.audio(), [pro_profile("a2dp-sink")]);
     r.wait(60).await;
     assert_eq!(r.audio(), [], "given up after the second try");
+}
+
+// ───────────── game mode ─────────────
+
+#[tokio::test(start_paused = true)]
+async fn game_mode_asks_once_per_start_of_playback() {
+    let playing = |playing| {
+        BtEvent::Device(BtDevice { stream: Stream { playing, delay_ms: Some(150) }, ..dev(PRO, true) })
+    };
+    let ask = |ms| BtCommand::Send(PRO.into(), AapCommand::Buffer(ms));
+    let mut r = Rig::ready("").await;
+    r.up(PRO).await;
+    r.ev(playing(true)).await;
+    r.wait(5).await;
+    assert_eq!(r.bt(), [], "off by default");
+    assert_eq!(r.dev(PRO).delay_ms, Some(150));
+    r.configure(PRO, |c| c.game_mode = true).await;
+    assert_eq!(r.bt(), [ask(60)]);
+    r.wait(2).await;
+    assert_eq!(r.bt(), [ask(30)]);
+    r.ev(playing(true)).await;
+    r.wait(60).await;
+    assert_eq!(r.bt(), []);
+    r.ev(playing(false)).await;
+    r.ev(playing(true)).await;
+    r.wait(2).await;
+    assert_eq!(r.bt(), [ask(60), ask(30)]);
+    // Stopped between the steps.
+    r.ev(playing(false)).await;
+    r.ev(playing(true)).await;
+    r.ev(playing(false)).await;
+    r.wait(2).await;
+    assert_eq!(r.bt(), [ask(60)]);
+    r.ev(playing(true)).await;
+    r.wait(2).await;
+    r.bt();
+    r.configure(PRO, |c| c.game_mode = false).await;
+    r.wait(2).await;
+    assert_eq!(r.bt(), [ask(150)]);
+    r.link(PRO, false).await;
+    assert_eq!(r.dev(PRO).delay_ms, None);
 }
 
 // ───────────── ear detection ─────────────

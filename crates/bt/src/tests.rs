@@ -239,6 +239,22 @@ impl Battery1 {
     }
 }
 
+struct Transport1 {
+    state: &'static str,
+    delay: u16,
+}
+#[interface(name = "org.bluez.MediaTransport1")]
+impl Transport1 {
+    #[zbus(property)]
+    fn state(&self) -> &str {
+        self.state
+    }
+    #[zbus(property)]
+    fn delay(&self) -> u16 {
+        self.delay
+    }
+}
+
 struct BatteryManager(mpsc::UnboundedSender<(String, String)>);
 #[interface(name = "org.bluez.BatteryProviderManager1")]
 impl BatteryManager {
@@ -443,7 +459,12 @@ impl Backend {
 }
 
 fn device(addr: &str, connected: bool) -> BtEvent {
+    streaming(addr, connected, Stream::default())
+}
+
+fn streaming(addr: &str, connected: bool, stream: Stream) -> BtEvent {
     BtEvent::Device(BtDevice {
+        stream,
         addr: addr.into(),
         name: format!("Pods {}", &addr[15..]),
         connected,
@@ -540,6 +561,26 @@ async fn session_without_acks_learns_firmware_and_reopens() {
     backend.expect(up(PRO)).await;
     pods.write(WEAR).await;
     backend.expect(wear()).await;
+}
+
+#[tokio::test]
+async fn streams_are_told_with_their_device() {
+    let bus = Bus::start();
+    let (bluez, mut backend) = connected(&bus).await;
+    let _pods = backend.pods().await;
+    let path = format!("{}/fd3", device_path(PRO));
+    let server = bluez.conn.object_server();
+    server.at(path.as_str(), Transport1 { state: "idle", delay: 0 }).await.unwrap();
+    // Nothing to tell yet.
+    let transport = server.interface::<_, Transport1>(path.as_str()).await.unwrap();
+    transport.get_mut().await.state = "active";
+    transport.get().await.state_changed(transport.signal_emitter()).await.unwrap();
+    backend.expect(streaming(PRO, true, Stream { playing: true, delay_ms: None })).await;
+    transport.get_mut().await.delay = 1346;
+    transport.get().await.delay_changed(transport.signal_emitter()).await.unwrap();
+    backend.expect(streaming(PRO, true, Stream { playing: true, delay_ms: Some(135) })).await;
+    server.remove::<Transport1, _>(path.as_str()).await.unwrap();
+    backend.expect(device(PRO, true)).await;
 }
 
 #[tokio::test]

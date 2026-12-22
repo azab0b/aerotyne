@@ -5,7 +5,7 @@ use model::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Key {
     Mode, Strength, Heart,
-    MakeOutput, Codec, CodecPreference, Volume, Awareness, Personalised,
+    MakeOutput, Codec, CodecPreference, GameMode, Volume, Awareness, Personalised,
     AutoConnect, ConnectOnPlay, Guard, GuardLevel, Ear, EarWhen, Release,
     PressSpeed, HoldDuration, Swipe, SwipeInterval, OneBud, Mic, Crown, Tone, CaseSounds, Sleep, AllowOff,
     Name, Model, Firmware, Serial, Address,
@@ -18,7 +18,7 @@ impl Key {
     const ALL: &[Key] = {
         use Key::*;
         &[
-            Mode, Strength, Heart, MakeOutput, Codec, CodecPreference, Volume, Awareness, Personalised,
+            Mode, Strength, Heart, MakeOutput, Codec, CodecPreference, GameMode, Volume, Awareness, Personalised,
             AutoConnect, ConnectOnPlay, Guard, GuardLevel, Ear, EarWhen, Release, PressSpeed, HoldDuration,
             Swipe, SwipeInterval, OneBud, Mic, Crown, Tone, CaseSounds, Sleep, AllowOff, Name, Model,
             Firmware, Serial, Address, StartAtLogin, PopupConnect, PopupNearby, ShareBattery, HeartInTray, Notifications,
@@ -496,6 +496,18 @@ fn sound_rows(d: &DeviceState, ready: bool) -> Vec<Row> {
         }
     }
     rows.push(row(Key::CodecPreference, "Codec on connect", "", choice(&PREFERENCES, &d.config.codec)));
+    if d.model.has_anc() {
+        // Seen on AirPods Max: a new target only counts in full from the next start of playback, and the old
+        // one only comes back with a new connection.
+        let sub = match (d.config.game_mode, d.delay_ms) {
+            (true, Some(ms)) if ms >= 100 => format!("Delay is {ms} ms. Pause for a few seconds to lower it"),
+            (true, Some(ms)) => format!("Delay is {ms} ms"),
+            (true, None) => "Asks for less sound delay".into(),
+            (false, Some(ms)) if ms < 100 => format!("Delay is still {ms} ms. Reconnect to go back to normal"),
+            (false, _) => "Less sound delay, but may stutter".into(),
+        };
+        rows.push(row(Key::GameMode, "Game mode", &sub, Kind::Toggle(d.config.game_mode)));
+    }
     if ready {
         rows.extend(toggle(d, Control::ConversationAwareness, Key::Awareness,
             "Conversation awareness", "Lowers media when you speak"));
@@ -691,6 +703,7 @@ fn device_command(d: &DeviceState, key: Key, input: &Input) -> Option<Command> {
                 Key::Sleep => control(Control::PauseOnSleep, wire),
                 Key::AutoConnect => config(&|c| c.auto_connect = on),
                 Key::ConnectOnPlay => config(&|c| c.connect_on_play = on),
+                Key::GameMode => config(&|c| c.game_mode = on),
                 Key::Guard => config(&|c| c.charge_guard = on),
                 Key::Release => config(&|c| c.release_when_removed = on),
                 Key::Ear => config(&|c| {
@@ -981,6 +994,21 @@ mod tests {
         assert!(keys(&app_rows(&s)).contains(&Key::HeartInTray));
         let on = Settings { heart_rate_in_tray: true, ..s.settings.clone() };
         assert_eq!(commands(&s, None, Key::HeartInTray, &Input::Toggle(true)), [Command::SetSettings(on)]);
+    }
+
+    #[test]
+    fn game_mode_says_what_the_airpods_really_do() {
+        let sub = |on, delay_ms| {
+            let mut d = device(Model::AirPodsMax);
+            d.config.game_mode = on;
+            d.delay_ms = delay_ms;
+            sound_rows(&d, true).into_iter().find(|r| r.key == Key::GameMode).unwrap().sub
+        };
+        assert_eq!(sub(true, Some(57)), "Delay is 57 ms");
+        assert!(sub(true, Some(149)).contains("Pause"));
+        assert!(sub(false, Some(66)).contains("Reconnect"));
+        assert_eq!(sub(false, Some(150)), sub(false, None));
+        assert!(!keys(&sound_rows(&device(Model::AirPods2), true)).contains(&Key::GameMode));
     }
 
     #[test]

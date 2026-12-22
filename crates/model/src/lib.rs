@@ -68,6 +68,8 @@ pub struct DeviceState {
     pub controls: BTreeMap<Control, u8>,
     pub audio: Option<AudioState>,
     pub heart_rate: HeartRate,
+    /// Playback delay the device reports, while connected.
+    pub delay_ms: Option<u16>,
     pub info: DeviceInfo,
     pub config: DeviceConfig,
     /// Unix seconds.
@@ -246,6 +248,8 @@ pub struct DeviceConfig {
     pub release_when_removed: bool,
     /// Connect to this device when playback starts and no AirPods are connected.
     pub connect_on_play: bool,
+    /// Ask for a small playback buffer, like Game Mode on an iPhone.
+    pub game_mode: bool,
 }
 
 impl Default for DeviceConfig {
@@ -258,6 +262,7 @@ impl Default for DeviceConfig {
             ear_detection: EarDetection::OneRemoved,
             release_when_removed: true,
             connect_on_play: false,
+            game_mode: false,
         }
     }
 }
@@ -376,6 +381,15 @@ pub struct BtDevice {
     pub blocked: bool,
     /// Product id from Modalias (`bluetooth:v004Cp2027d...` → 0x2027).
     pub product_id: Option<u16>,
+    pub stream: Stream,
+}
+
+/// The media connection, as BlueZ sees it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Stream {
+    pub playing: bool,
+    /// Playback delay the device itself reports.
+    pub delay_ms: Option<u16>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -385,6 +399,9 @@ pub enum AapCommand {
     RequestKeys,
     /// Start/stop one reading per second. Must be sent again after pods are re-inserted.
     HeartRate(bool),
+    /// How many milliseconds of sound to buffer. A wish: every model has a floor of its own. Goes back to
+    /// the default when the stream is set up anew.
+    Buffer(u8),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

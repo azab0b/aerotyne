@@ -15,6 +15,10 @@ const SWITCH_WAIT: Duration = Duration::from_secs(5);
 const WEAR_WAIT: Duration = Duration::from_secs(5);
 /// From a device being gone until its codec can be used by another one.
 const FREE_WAIT: Duration = Duration::from_secs(1);
+/// Two steps, as an iPhone does it: AirPods can end up with a wrong delay when the target drops at once.
+const GAME_BUFFERS: [u8; 2] = [60, 30];
+const GAME_STEP: Duration = Duration::from_secs(1);
+const NORMAL_BUFFER: u8 = 150;
 /// A connection this soon after the user cancelled was already on its way.
 const CANCELLED: Duration = Duration::from_secs(5);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(40);
@@ -218,6 +222,9 @@ pub struct Dev {
     /// Time of the last settled reading.
     heart_at: Option<Instant>,
     session_deadline: Option<Instant>,
+    playing: bool,
+    /// Time for the second step of `GAME_BUFFERS`.
+    buffer_at: Option<Instant>,
 }
 
 impl Dev {
@@ -260,6 +267,8 @@ impl Dev {
             heart_deadline: None,
             heart_at: None,
             session_deadline: None,
+            playing: false,
+            buffer_at: None,
         }
     }
 
@@ -346,6 +355,7 @@ impl Dev {
             (true, false) => self.on_disconnected(false, cx),
             _ => {}
         }
+        self.on_stream(b.stream, cx);
         self.sync_block(cx);
     }
 
@@ -403,6 +413,8 @@ impl Dev {
         self.heart_wanted = false;
         self.heart_deadline = None;
         self.st.heart_rate = HeartRate::default();
+        self.playing = false;
+        self.st.delay_ms = None;
         if self.ear.paused_from.is_some() {
             cx.out.audio.push(AudioCommand::ForgetPaused);
         }
@@ -656,6 +668,7 @@ impl Dev {
         if self.heart_wanted {
             self.start_heart_rate(cx);
         }
+        self.shrink_buffer(cx);
     }
 
     pub fn on_session_failed(&mut self) {
@@ -665,6 +678,7 @@ impl Dev {
     }
 
     pub fn on_session_down(&mut self, cx: &mut Cx) {
+        self.buffer_at = None;
         self.st.controls_ready = false;
         self.st.wear = Wear::default();
         self.ear.raw = Default::default();
@@ -777,6 +791,23 @@ impl Dev {
             self.st.name = name[..end].to_string();
             self.send(cx, AapCommand::Rename(self.st.name.clone()));
             cx.save_state(SOON);
+        }
+    }
+
+    // ───────────── game mode ─────────────
+
+    fn on_stream(&mut self, stream: Stream, cx: &mut Cx) {
+        self.st.delay_ms = stream.delay_ms;
+        // Once per start: repeating the target while playing can make the delay grow.
+        if !std::mem::replace(&mut self.playing, stream.playing) && stream.playing {
+            self.shrink_buffer(cx);
+        }
+    }
+
+    fn shrink_buffer(&mut self, cx: &mut Cx) {
+        if self.st.config.game_mode && self.playing && self.st.controls_ready {
+            self.send(cx, AapCommand::Buffer(GAME_BUFFERS[0]));
+            self.buffer_at = Some(cx.now + GAME_STEP);
         }
     }
 
@@ -1349,6 +1380,14 @@ impl Dev {
             self.sound.waiting = None;
             self.sound.auto_switches = 0;
         }
+        if !old.game_mode && c.game_mode {
+            self.shrink_buffer(cx);
+        } else if old.game_mode && !c.game_mode {
+            self.buffer_at = None;
+            if self.playing && self.st.controls_ready {
+                self.send(cx, AapCommand::Buffer(NORMAL_BUFFER));
+            }
+        }
         if c.ear_detection == EarDetection::Off {
             self.on_playback_started(cx); // forget what we paused
         }
@@ -1374,6 +1413,7 @@ impl Dev {
             self.ear.resume_at,
             self.heart_deadline,
             self.session_deadline,
+            self.buffer_at,
             self.sound.asked.as_ref().map(|a| a.1),
             self.waiting_deadline(now),
         ]
@@ -1420,6 +1460,9 @@ impl Dev {
         }
         if due(&mut self.heart_deadline) {
             self.heart_rate_overdue(cx);
+        }
+        if due(&mut self.buffer_at) && self.playing && self.st.controls_ready {
+            self.send(cx, AapCommand::Buffer(GAME_BUFFERS[1]));
         }
         if due(&mut self.session_deadline) && !self.st.controls_ready {
             self.restore(cx);

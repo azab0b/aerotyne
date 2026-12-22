@@ -95,6 +95,8 @@ struct Actor {
     adapters: BTreeMap<String, Adapter>,
     /// Every device BlueZ knows, including the ones that only advertise.
     devices: HashMap<String, Device>,
+    /// By path, which starts with that of the device.
+    streams: BTreeMap<String, Stream>,
     /// What we told the outside last.
     told: BTreeMap<Addr, BtDevice>,
     /// Told, but gone from BlueZ; `Removed` follows at the given time.
@@ -121,6 +123,7 @@ impl Actor {
             status: BluetoothStatus::Starting,
             adapters: BTreeMap::new(),
             devices: HashMap::new(),
+            streams: BTreeMap::new(),
             told: BTreeMap::new(),
             missing: HashMap::new(),
             sessions: HashMap::new(),
@@ -261,6 +264,7 @@ impl Actor {
         }
         self.adapters.clear();
         self.devices.clear();
+        self.streams.clear();
         self.missing.clear();
         if let Some(online) = &mut self.online {
             online.bluez = None;
@@ -310,6 +314,9 @@ impl Actor {
                     adapter.battery_manager = false;
                     relevant = true;
                 }
+                if has(TRANSPORT) {
+                    relevant |= self.streams.remove(&path).is_some();
+                }
                 if has(DEVICE) {
                     relevant |= self.devices.remove(&path).is_some_and(|d| d.airpods);
                 } else if has(BATTERY)
@@ -325,6 +332,9 @@ impl Actor {
                     adapter.map(|a| a.apply(&props)).is_some()
                 }
                 DEVICE => self.device_changed(&path, &props, &invalidated, true),
+                TRANSPORT => {
+                    self.streams.get_mut(&path).map(|s| bluez::apply_stream(s, &props)).is_some()
+                }
                 BATTERY if props.contains_key("Source") => self.battery_seen(&path, &props),
                 _ => false,
             },
@@ -351,6 +361,10 @@ impl Actor {
             // BlueZ only keeps the RSSI while discovery is seeing the device.
             let fresh = !cached || props.contains_key("RSSI");
             relevant |= self.device_changed(&path, props, &[], fresh);
+        }
+        if let Some(props) = interfaces.get(TRANSPORT) {
+            bluez::apply_stream(self.streams.entry(path.clone()).or_default(), props);
+            relevant = true;
         }
         if let Some(props) = interfaces.get(BATTERY) {
             relevant |= self.battery_seen(&path, props);
@@ -414,7 +428,10 @@ impl Actor {
                     levels.insert(addr.clone(), Level { device: path.into(), percentage });
                 }
             }
+            let below = |p: &str| p.strip_prefix(path).is_some_and(|rest| rest.starts_with('/'));
+            let stream = self.streams.iter().find(|(p, _)| device.connected && below(p));
             let device = BtDevice {
+                stream: stream.map(|(_, s)| *s).unwrap_or_default(),
                 addr: addr.clone(),
                 name: device.name.clone(),
                 connected: device.connected,
@@ -434,7 +451,7 @@ impl Actor {
                     .entry(addr.clone())
                     .or_insert_with(|| Instant::now() + self.config.timing.removal_grace);
                 if old.connected {
-                    changed.push(BtDevice { connected: false, ..old.clone() });
+                    changed.push(BtDevice { connected: false, stream: Stream::default(), ..old.clone() });
                 }
             }
         }

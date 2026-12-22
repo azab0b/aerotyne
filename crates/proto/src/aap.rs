@@ -63,6 +63,7 @@ impl Encoder {
                 vec![control(*c as u8, v)]
             }
             AapCommand::Rename(name) => rename(name).into_iter().collect(),
+            AapCommand::Buffer(ms) => vec![control(0x0b, *ms)],
             // Bit mask: 1 = IRK, 4 = encryption key.
             AapCommand::RequestKeys => vec![message(0x30, &[0x05, 0])],
             AapCommand::HeartRate(on) => {
@@ -340,6 +341,7 @@ mod tests {
             e.encode(&AapCommand::SetControl(Control::AdaptiveStrength, 200)),
             [hex("040004000900 2e64000000")]
         );
+        assert_eq!(e.encode(&AapCommand::Buffer(30)), [hex("0400040009000b1e000000")]);
         assert_eq!(e.encode(&AapCommand::RequestKeys), [hex("0400040030000500")]);
         assert_eq!(e.encode(&AapCommand::Rename(" Åsa\n ".into())), [hex("040004001a00 010400 c3857361")]);
         assert!(e.encode(&AapCommand::Rename(" \0 ".into())).is_empty());

@@ -17,6 +17,7 @@
 - **You control automatic connection.** Turn it off for a pair, and it connects only when you press Connect.
 - **Charge guard.** AirPods Max that charge from empty can connect and drop over and over. Aerotyne notices, holds them off until they reach a level you choose, then lets them back.
 - **Heart rate** from AirPods Pro 3, live in the window or in a terminal. It is never logged or saved. A setting puts it in your taskbar while it is being measured.
+- **Game mode** asks your AirPods for a smaller sound buffer, so sound lags less behind the picture. AirPods Max went from 150 ms to about 60 ms. The setting shows the delay they report.
 - **Listening modes:** noise cancelling, transparency, adaptive and off, from the window, the tray, a terminal or a keyboard shortcut.
 - **Battery** for each bud and the case, in the window, tray and popup, and shared with your desktop.
 - **Ear detection:** pauses when you take them off and resumes when you put them back.
@@ -86,6 +87,7 @@ Release build on a 16-thread desktop, using simulated AirPods in a virtual KWin 
 
 - **Two pairs at once:** Linux lets only one connected pair use AAC. When you put on a pair and another one lies connected but unused, Aerotyne disconnects the unused one so that yours gets AAC. A pair you are wearing is left alone.
 - **Heart rate** takes several seconds to settle after you put the buds in. If another app used the connection first, disconnect and connect once.
+- **Game mode** works fully from the next time playback starts after a pause of a few seconds. After you turn it off, reconnect to get the normal buffer back.
 - **Blocked devices:** charge guard and "Connect automatically: off" work by blocking the pair in BlueZ. Aerotyne lifts its blocks when it quits. If you ever find a pair blocked, press Connect or run `aerotyne doctor`.
 - **The popup** needs a compositor with layer-shell, such as KDE Plasma, Hyprland or Sway. Elsewhere you get a normal notification.
 - **Settings** are in `~/.config/aerotyne/config.toml`.
