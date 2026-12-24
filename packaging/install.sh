@@ -13,8 +13,13 @@ desktop=$prefix/share/applications/$id.desktop
 icon=$prefix/share/icons/hicolor/scalable/apps/$id.svg
 
 refresh() {
-    command -v update-desktop-database >/dev/null && update-desktop-database -q "$prefix/share/applications" || true
-    command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true
+    # Only speeds up showing the launcher, so a failure does not matter.
+    if command -v update-desktop-database >/dev/null; then
+        update-desktop-database -q "$prefix/share/applications" || true
+    fi
+    if command -v kbuildsycoca6 >/dev/null; then
+        kbuildsycoca6 >/dev/null 2>&1 || true
+    fi
 }
 
 case ${1:-} in

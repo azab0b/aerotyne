@@ -29,6 +29,12 @@ jobs:
             pkg-config dbus dbus-tests desktop-file-utils fonts-dejavu-core \
             libdbus-1-dev libfontconfig-dev libpulse-dev libwayland-dev libxkbcommon-dev
 
+      - name: Packaging files
+        run: |
+          desktop-file-validate packaging/io.github.azab0b.aerotyne.desktop
+          bash -n packaging/PKGBUILD
+          shellcheck packaging/install.sh
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -49,12 +55,6 @@ jobs:
 
       - name: Test
         run: cargo test --workspace --locked
-
-      - name: Packaging files
-        run: |
-          desktop-file-validate packaging/io.github.azab0b.aerotyne.desktop
-          bash -n packaging/PKGBUILD
-          shellcheck packaging/install.sh
 
       - name: Build
         run: cargo build --release --locked -p aerotyne-app
